@@ -4,7 +4,7 @@ const uuid = Joi.string().guid({ version: ["uuidv4"] });
 
 export const propertyListQuerySchema = Joi.object({
   operationType: Joi.string().valid("sale", "rent", "temporary_rent"),
-  propertyType: Joi.string().valid("house", "apartment", "commercial"),
+  propertyType: Joi.string().valid("house", "apartment", "land", "commercial"),
   provinceId: uuid,
   cityId: uuid,
   currency: Joi.string().valid("ARS", "USD"),

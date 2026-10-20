@@ -1,11 +1,9 @@
-import { Op } from "sequelize";
 import { Favorite, Property } from "../../models/index.js";
 import AppError from "../../errors/AppError.js";
 import { serializeInteractionProperty } from "../../serializers/interactionSerializer.js";
 
 const publicPropertyWhere = {
   publicationStatus: "active",
-  propertyType: { [Op.ne]: "land" },
 };
 
 const propertyInclude = {

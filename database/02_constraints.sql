@@ -114,7 +114,7 @@ ALTER TABLE inmobiliaria.properties
   ADD CONSTRAINT "properties_publication_status_check" CHECK (publication_status = ANY (ARRAY['active'::text, 'paused'::text, 'deleted'::text]));
 
 ALTER TABLE inmobiliaria.properties
-  ADD CONSTRAINT "properties_rooms_check" CHECK (rooms > 0);
+  ADD CONSTRAINT "properties_rooms_check" CHECK (rooms > 0 OR (property_type = 'land' AND rooms = 0));
 
 ALTER TABLE inmobiliaria.properties
   ADD CONSTRAINT "properties_street_check" CHECK (street IS NULL OR btrim(street) <> ''::text);

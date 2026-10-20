@@ -1,4 +1,3 @@
-import { Op } from "sequelize";
 import sequelize from "../../config/database.js";
 import AppError from "../../errors/AppError.js";
 import { Consultation, Notification, Property } from "../../models/index.js";
@@ -23,7 +22,7 @@ export async function createConsultation(propertyId, userId, data) {
   return sequelize.transaction(async (transaction) => {
     const property = await Property.findOne({
       attributes: ["id", "publisherId", "title"],
-      where: { id: propertyId, publicationStatus: "active", propertyType: { [Op.ne]: "land" } },
+      where: { id: propertyId, publicationStatus: "active" },
       transaction,
     });
     if (!property) throw new AppError(404, "Propiedad no encontrada.");

@@ -19,7 +19,6 @@ const sortOrders = {
 function publicWhere(filters) {
   const where = {
     publicationStatus: "active",
-    propertyType: { [Op.ne]: "land" },
   };
   for (const field of ["operationType", "propertyType", "currency", "cityId"]) {
     if (filters[field] !== undefined) where[field] = filters[field];
@@ -73,7 +72,6 @@ export async function getPublicProperty(id, viewerId = null) {
     where: {
       id,
       publicationStatus: "active",
-      propertyType: { [Op.ne]: "land" },
     },
     include: [
       locationInclude(),

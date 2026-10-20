@@ -128,7 +128,7 @@ CREATE TABLE properties (
     street TEXT CHECK (btrim(street) <> ''),
     street_number INTEGER CHECK (street_number >= 0),
     total_area NUMERIC(14,2) NOT NULL CHECK (total_area > 0 AND total_area <> 'NaN'::NUMERIC),
-    rooms SMALLINT NOT NULL CHECK (rooms > 0),
+    rooms SMALLINT NOT NULL CHECK (rooms > 0 OR (property_type = 'land' AND rooms = 0)),
     bedrooms SMALLINT CHECK (bedrooms >= 0),
     bathrooms SMALLINT CHECK (bathrooms >= 0),
     age SMALLINT CHECK (age >= 0),

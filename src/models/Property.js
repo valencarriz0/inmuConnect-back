@@ -73,7 +73,7 @@ const Property = sequelize.define(
       type: DataTypes.SMALLINT,
       field: "rooms",
       allowNull: false,
-      validate: { min: 1 },
+      validate: { min: 0 },
     },
     bedrooms: {
       type: DataTypes.SMALLINT,

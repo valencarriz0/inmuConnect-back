@@ -5,7 +5,7 @@ const optionalText = Joi.string().trim().max(120).allow(null, "").custom((value)
 const criteria = {
   name: optionalText,
   operationType: Joi.string().valid("sale", "rent", "temporary_rent").allow(null),
-  propertyType: Joi.string().valid("house", "apartment", "commercial").allow(null),
+  propertyType: Joi.string().valid("house", "apartment", "land", "commercial").allow(null),
   provinceId: uuid.allow(null),
   cityId: uuid.allow(null),
   currency: Joi.string().valid("ARS", "USD").allow(null),

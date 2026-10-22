@@ -12,4 +12,5 @@ router.post("/", validate(createSearchAlertSchema), asyncHandler(controller.crea
 router.patch("/:id", validate(searchAlertParamsSchema, "params"), validate(updateSearchAlertSchema), asyncHandler(controller.update));
 router.patch("/:id/activate", validate(searchAlertParamsSchema, "params"), asyncHandler(controller.activate));
 router.patch("/:id/deactivate", validate(searchAlertParamsSchema, "params"), asyncHandler(controller.deactivate));
+router.delete("/:id", validate(searchAlertParamsSchema, "params"), asyncHandler(controller.remove));
 export default router;

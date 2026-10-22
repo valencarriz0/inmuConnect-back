@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { Op } from "sequelize";
 import { Notification, SearchAlert } from "../src/models/index.js";
 import { mailer } from "../src/integrations/mail/mailer.js";
-import { notifySearchAlertMatches } from "../src/modules/search-alerts/searchAlert.service.js";
+import { deleteSearchAlert, notifySearchAlertMatches } from "../src/modules/search-alerts/searchAlert.service.js";
 import { create as createController } from "../src/modules/search-alerts/searchAlert.controller.js";
 
 const property = {
@@ -118,4 +118,20 @@ test("controller de alertas toma el usuario autenticado y responde 201", async (
   assert.equal(response.statusCode, 201);
   assert.equal(response.body.alert.id, alert.id);
   assert.equal(response.body.alert.isActive, true);
+});
+
+test("elimina únicamente una alerta del usuario autenticado", async (t) => {
+  const destroy = t.mock.fn(async () => undefined);
+  const findOne = t.mock.method(SearchAlert, "findOne", async () => ({ destroy }));
+
+  await deleteSearchAlert(alert.id, alert.userId);
+
+  assert.deepEqual(findOne.mock.calls[0].arguments[0].where, { id: alert.id, userId: alert.userId });
+  assert.equal(destroy.mock.callCount(), 1);
+});
+
+test("rechaza eliminar una alerta ajena o inexistente", async (t) => {
+  t.mock.method(SearchAlert, "findOne", async () => null);
+
+  await assert.rejects(deleteSearchAlert(alert.id, alert.userId), { statusCode: 404 });
 });

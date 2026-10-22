@@ -52,6 +52,11 @@ export async function setSearchAlertActive(id, userId, isActive) {
   return serialize(alert);
 }
 
+export async function deleteSearchAlert(id, userId) {
+  const alert = await ownAlert(id, userId);
+  await alert.destroy();
+}
+
 export async function notifySearchAlertMatches(property, logger = console) {
   const alerts = await SearchAlert.findAll({
     where: {

@@ -288,6 +288,32 @@ test("me usa el usuario actual y desoye role y accountStatus del JWT", async (t)
   assert.equal(find.mock.callCount(), 3);
 });
 
+test("forgot-password crea un token y envía el enlace sólo a una cuenta activa", async (t) => {
+  let account = user();
+  const find = t.mock.method(User, "findOne", async () => account);
+  const send = t.mock.method(mailer, "sendPasswordResetEmail", async ({ to, token }) => {
+    assert.equal(to, "test@example.com");
+    assert.ok(token.length >= 20);
+  });
+  const tokenCount = AuthToken.create.mock.callCount();
+
+  const body = { email: "  TEST@EXAMPLE.COM  " };
+  const result = await request("/api/auth/forgot-password", { method: "POST", body });
+  assert.equal(result.status, 200);
+  assert.match(result.body.message, /Si existe una cuenta/);
+  assert.equal(find.mock.callCount(), 1);
+  assert.equal(send.mock.callCount(), 1);
+  assert.equal(AuthToken.create.mock.callCount(), tokenCount + 1);
+  assert.equal(AuthToken.create.mock.calls.at(-1).arguments[0].purpose, "password_reset");
+
+  account = null;
+  assert.equal((await request("/api/auth/forgot-password", { method: "POST", body })).status, 200);
+  account = user({ accountStatus: "disabled" });
+  assert.equal((await request("/api/auth/forgot-password", { method: "POST", body })).status, 200);
+  assert.equal(send.mock.callCount(), 1);
+  assert.equal((await request("/api/auth/forgot-password", { method: "POST", body: { email: "invalid" } })).status, 400);
+});
+
 for (const [field, value, expected] of [
   ["firstName", "  Ana  ", "Ana"], ["lastName", "  Pérez  ", "Pérez"],
   ["phone", " +54 (341) 123-4567 ", "+54 (341) 123-4567"],

@@ -20,7 +20,7 @@ const Notification = sequelize.define(
       type: DataTypes.TEXT,
       field: "type",
       allowNull: false,
-      validate: { isIn: [["new_consultation", "publisher_approved", "publisher_rejected", "new_property_match"]] },
+      validate: { isIn: [["new_consultation", "publisher_approved", "publisher_rejected", "new_property_match", "new_publisher_application"]] },
     },
     title: {
       type: DataTypes.TEXT,

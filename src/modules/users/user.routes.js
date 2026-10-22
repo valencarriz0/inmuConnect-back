@@ -17,33 +17,33 @@ router.patch("/me", authenticate, validate(updateMeSchema), asyncHandler(updateM
 router.get(
   "/me/consultations",
   authenticate,
-  authorizeRoles("interested", "publisher"),
+  authorizeRoles("interested", "publisher", "admin"),
   asyncHandler(consultationController.listMine),
 );
 router.get(
   "/me/favorites",
   authenticate,
-  authorizeRoles("interested", "publisher"),
+  authorizeRoles("interested", "publisher", "admin"),
   asyncHandler(favoriteController.list),
 );
 router.get(
   "/me/views",
   authenticate,
-  authorizeRoles("interested", "publisher"),
+  authorizeRoles("interested", "publisher", "admin"),
   validate(propertyViewHistoryQuerySchema, "query"),
   asyncHandler(propertyViewController.listMine),
 );
 router.put(
   "/me/favorites/:propertyId",
   authenticate,
-  authorizeRoles("interested", "publisher"),
+  authorizeRoles("interested", "publisher", "admin"),
   validate(favoriteParamsSchema, "params"),
   asyncHandler(favoriteController.add),
 );
 router.delete(
   "/me/favorites/:propertyId",
   authenticate,
-  authorizeRoles("interested", "publisher"),
+  authorizeRoles("interested", "publisher", "admin"),
   validate(favoriteParamsSchema, "params"),
   asyncHandler(favoriteController.remove),
 );

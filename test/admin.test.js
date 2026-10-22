@@ -287,23 +287,23 @@ test("historial admin admite cualquier propiedad y usa serializer seguro", async
   assert.deepEqual(findHistory.mock.calls[0].arguments[0].order, [["createdAt", "DESC"]]);
 });
 
-test("métricas admin aplican definiciones de usuarios y cuentan actividad global", async (t) => {
+test("métricas admin cuentan todos los usuarios administrables, incluso deshabilitados", async (t) => {
   const userCount = t.mock.method(User, "count", async (options) =>
-    options.where.role === "interested" ? 10 : 3);
+    options.where.role === "publisher" ? 3 : 13);
   const propertyCount = t.mock.method(Property, "count", async (options) =>
     options.where.publicationStatus === "active" ? 8 : 2);
   t.mock.method(PropertyView, "count", async () => 40);
   t.mock.method(Consultation, "count", async () => 12);
   const result = await getAdminMetrics();
   assert.deepEqual(userCount.mock.calls[0].arguments[0].where, {
-    role: "interested", accountStatus: "active",
+    role: { [Op.in]: ["interested", "publisher"] },
   });
   assert.deepEqual(userCount.mock.calls[1].arguments[0].where, {
     role: "publisher", accountStatus: "active",
   });
   assert.equal(propertyCount.mock.callCount(), 2);
   assert.deepEqual(result, {
-    registeredUsers: 10,
+    registeredUsers: 13,
     publishers: 3,
     activeProperties: 8,
     pausedProperties: 2,

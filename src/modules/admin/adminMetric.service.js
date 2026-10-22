@@ -1,3 +1,4 @@
+import { Op } from "sequelize";
 import { Consultation, Property, PropertyView, User } from "../../models/index.js";
 
 export async function getAdminMetrics() {
@@ -9,7 +10,7 @@ export async function getAdminMetrics() {
     totalViews,
     totalConsultations,
   ] = await Promise.all([
-    User.count({ where: { role: "interested", accountStatus: "active" } }),
+    User.count({ where: { role: { [Op.in]: ["interested", "publisher"] } } }),
     User.count({ where: { role: "publisher", accountStatus: "active" } }),
     Property.count({ where: { publicationStatus: "active" } }),
     Property.count({ where: { publicationStatus: "paused" } }),

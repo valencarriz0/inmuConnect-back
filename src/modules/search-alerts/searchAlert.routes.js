@@ -6,7 +6,7 @@ import asyncHandler from "../../utils/asyncHandler.js";
 import * as controller from "./searchAlert.controller.js";
 import { createSearchAlertSchema, searchAlertParamsSchema, updateSearchAlertSchema } from "./searchAlert.validation.js";
 const router = Router();
-router.use(authenticate, authorizeRoles("interested", "publisher"));
+router.use(authenticate, authorizeRoles("interested", "publisher", "admin"));
 router.get("/", asyncHandler(controller.list));
 router.post("/", validate(createSearchAlertSchema), asyncHandler(controller.create));
 router.patch("/:id", validate(searchAlertParamsSchema, "params"), validate(updateSearchAlertSchema), asyncHandler(controller.update));

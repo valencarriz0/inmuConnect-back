@@ -68,6 +68,16 @@ test("04_seed contiene exclusivamente los catálogos actuales y claves naturales
   assert.deepEqual(tuples, expected);
 });
 
+test("09 habilita avisos de solicitudes para admin con referencia y unicidad", () => {
+  const sql = read("09_admin_publisher_application_notifications.sql");
+  assert.match(sql, /notifications_reference_type/);
+  assert.match(sql, /notifications_type_check/);
+  assert.match(sql, /new_publisher_application/);
+  assert.match(sql, /publisher_application_id IS NOT NULL/);
+  assert.match(sql, /notifications_admin_application_unique/);
+  assert.match(sql, /ON inmobiliaria\.notifications \(user_id, publisher_application_id\)/);
+});
+
 test("SQL local no incluye acciones destructivas, RLS, vistas ni objetos fuera de alcance", () => {
   const sql = ["01_schema.sql", "02_constraints.sql", "03_indexes.sql", "04_seed.sql"].map(read).map(stripComments).join("\n");
   assert.doesNotMatch(sql, /\b(DROP|TRUNCATE)\b/i);

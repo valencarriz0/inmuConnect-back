@@ -122,6 +122,23 @@ test("registro público crea User interested y solicitud pending en la misma tra
     assert.equal(options.transaction, transaction);
     return buildApplication(values);
   });
+  const adminFind = t.mock.method(User, "findAll", async ({ where, attributes, transaction: currentTransaction }) => {
+    assert.deepEqual(where, { role: "admin", accountStatus: "active" });
+    assert.deepEqual(attributes, ["id"]);
+    assert.equal(currentTransaction, transaction);
+    return [{ id: adminId }];
+  });
+  const notificationCreate = t.mock.method(Notification, "bulkCreate", async (rows, options) => {
+    assert.equal(options.transaction, transaction);
+    assert.deepEqual(rows, [{
+      userId: adminId,
+      type: "new_publisher_application",
+      title: "Nueva solicitud de publicador",
+      message: "Hay una solicitud pendiente de revisión.",
+      publisherApplicationId: applicationId,
+    }]);
+    return rows;
+  });
   const profileCreate = t.mock.method(PublisherProfile, "create", () => assert.fail("No debe crear perfil"));
 
   const result = await registerPublicApplication(publicBody);
@@ -133,6 +150,8 @@ test("registro público crea User interested y solicitud pending en la misma tra
   assert.equal(userValues.role, "interested");
   assert.equal(userValues.accountStatus, "active");
   assert.equal(applicationFind.mock.callCount(), 2);
+  assert.equal(adminFind.mock.callCount(), 1);
+  assert.equal(notificationCreate.mock.callCount(), 1);
   for (const call of applicationFind.mock.calls) assert.equal(call.arguments[0].transaction, transaction);
   assert.deepEqual(applicationValues, {
     userId, publisherType: "individual", taxId: "20123456789", agencyName: null,
@@ -158,6 +177,7 @@ test("registro público requiere verificación después del commit", async (t) =
   t.mock.method(User, "create", async (values) => buildUser(values));
   noActiveApplications(t);
   t.mock.method(PublisherApplication, "create", async (values) => buildApplication(values));
+  t.mock.method(User, "findAll", async () => []);
   const originalSign = JSON.stringify;
   const result = await registerPublicApplication(publicBody);
   assert.equal(committed, true);
@@ -232,6 +252,18 @@ test("solicitud autenticada usa req.user, normaliza CUIT y permite volver tras r
     assert.equal(options.transaction, transaction);
     return buildApplication(data);
   });
+  const adminFind = t.mock.method(User, "findAll", async ({ where }) => {
+    assert.deepEqual(where, { role: "admin", accountStatus: "active" });
+    return [{ id: adminId }];
+  });
+  const notificationCreate = t.mock.method(Notification, "bulkCreate", async (rows, options) => {
+    assert.equal(options.transaction, transaction);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].userId, adminId);
+    assert.equal(rows[0].publisherApplicationId, applicationId);
+    assert.equal(rows[0].type, "new_publisher_application");
+    return rows;
+  });
   const profileCreate = t.mock.method(PublisherProfile, "create", () => assert.fail("No debe crear perfil"));
   const result = await createApplication(currentUser, applicationBody);
   assert.equal(state.commits, 1);
@@ -242,9 +274,23 @@ test("solicitud autenticada usa req.user, normaliza CUIT y permite volver tras r
   assert.equal(values.agencyName, "Inmobiliaria Centro");
   assert.equal(values.status, "pending");
   assert.equal(find.mock.callCount(), 2);
+  assert.equal(adminFind.mock.callCount(), 1);
+  assert.equal(notificationCreate.mock.callCount(), 1);
   const statuses = find.mock.calls[0].arguments[0].where.status[Op.in];
   assert.deepEqual(statuses, ["pending", "approved"]);
   assert.equal(result.status, "pending");
+});
+
+test("si falla el aviso al administrador, se revierte también la nueva solicitud", async (t) => {
+  const { state } = managedTransaction(t);
+  noActiveApplications(t);
+  t.mock.method(PublisherApplication, "create", async (values) => buildApplication(values));
+  t.mock.method(User, "findAll", async () => [{ id: adminId }]);
+  t.mock.method(Notification, "bulkCreate", async () => { throw new Error("Fallo de notificaciones"); });
+
+  await assert.rejects(createApplication(buildUser(), applicationBody), /Fallo de notificaciones/);
+  assert.equal(state.commits, 0);
+  assert.equal(state.rollbacks, 1);
 });
 
 for (const [role, status, message] of [
@@ -481,6 +527,8 @@ test("HTTP conecta registro público, solicitud autenticada y consulta me con lo
   t.mock.method(User, "findOne", async () => null);
   t.mock.method(User, "findByPk", async () => current);
   t.mock.method(User, "create", async (values) => buildUser(values));
+  t.mock.method(User, "findAll", async () => [{ id: adminId }]);
+  const notify = t.mock.method(Notification, "bulkCreate", async (rows) => rows);
   let latest = null;
   t.mock.method(PublisherApplication, "findOne", async (options) => {
     if (options.order) return latest;
@@ -515,6 +563,7 @@ test("HTTP conecta registro público, solicitud autenticada y consulta me con lo
     assert.equal(result.body.application.id, applicationId);
     assertPublic(result.body);
   });
+  assert.equal(notify.mock.callCount(), 2);
 });
 
 test("HTTP: interested y publisher no acceden a admin; admin lista pending por defecto y filtra", async (t) => {

@@ -61,6 +61,22 @@ async function persistApplication(userId, input, transaction) {
   }
 }
 
+async function notifyAdminsOfApplication(applicationId, transaction) {
+  const admins = await User.findAll({
+    attributes: ["id"],
+    where: { role: "admin", accountStatus: "active" },
+    transaction,
+  });
+  if (admins.length === 0) return;
+  await Notification.bulkCreate(admins.map(({ id }) => ({
+    userId: id,
+    type: "new_publisher_application",
+    title: "Nueva solicitud de publicador",
+    message: "Hay una solicitud pendiente de revisión.",
+    publisherApplicationId: applicationId,
+  })), { transaction });
+}
+
 export async function registerPublicApplication(data) {
   const input = validateData(publicApplicationSchema, data);
   let result;
@@ -74,6 +90,7 @@ export async function registerPublicApplication(data) {
         password: input.password,
       }, { transaction });
       const application = await persistApplication(user.id, input, transaction);
+      await notifyAdminsOfApplication(application.id, transaction);
       const token = await issueToken(user.id, "email_verification", { transaction });
       return { user, application: serializePublisherApplication(application), token };
     });
@@ -96,8 +113,11 @@ export async function createApplication(user, data) {
   }
   if (user.role !== "interested") throw new AppError(403, "La cuenta no puede solicitar ser publicador.");
 
-  const application = await sequelize.transaction((transaction) =>
-    persistApplication(user.id, input, transaction));
+  const application = await sequelize.transaction(async (transaction) => {
+    const created = await persistApplication(user.id, input, transaction);
+    await notifyAdminsOfApplication(created.id, transaction);
+    return created;
+  });
   return serializePublisherApplication(application);
 }
 

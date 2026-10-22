@@ -13,6 +13,7 @@ import {
   Notification,
   Property,
   PropertyView,
+  SearchAlert,
   User,
 } from "../src/models/index.js";
 import {
@@ -549,6 +550,24 @@ test("HTTP asocia consulta autenticada y restringe historial, favoritos y métri
   t.mock.method(Consultation, "findAll", async () => []);
   t.mock.method(Notification, "create", async () => ({}));
   t.mock.method(Favorite, "findAll", async () => []);
+  const addFavoriteRecord = t.mock.method(Favorite, "findOrCreate", async ({ where }) => {
+    assert.deepEqual(where, { userId: adminId, propertyId });
+    return [{}, true];
+  });
+  const removeFavoriteRecord = t.mock.method(Favorite, "destroy", async ({ where }) => {
+    assert.deepEqual(where, { userId: adminId, propertyId });
+    return 1;
+  });
+  t.mock.method(PropertyView, "create", async () => ({}));
+  t.mock.method(SearchAlert, "findAll", async () => []);
+  t.mock.method(SearchAlert, "create", async (values) => {
+    assert.equal(values.userId, adminId);
+    return { id: consultationId };
+  });
+  t.mock.method(SearchAlert, "findOne", async ({ where }) => {
+    assert.deepEqual(where, { id: consultationId, userId: adminId });
+    return { get: () => ({ id: consultationId, operationType: "sale", isActive: true }) };
+  });
   t.mock.method(sequelize, "query", async () => []);
   await withServer(async (baseUrl) => {
     assert.equal((await request(baseUrl, `/api/properties/${propertyId}/consultations`, {
@@ -569,9 +588,31 @@ test("HTTP asocia consulta autenticada y restringe historial, favoritos y métri
     assert.equal((await request(baseUrl, "/api/users/me/consultations", {
       token: signAccessToken(interestedId),
     })).status, 200);
+    assert.equal((await request(baseUrl, `/api/properties/${propertyId}/consultations`, {
+      method: "POST", token: signAccessToken(adminId), body: consultationInput,
+    })).status, 201);
+    assert.equal(consultationValues.userId, adminId);
+    assert.equal((await request(baseUrl, `/api/properties/${propertyId}/views`, {
+      method: "POST", token: signAccessToken(adminId),
+    })).status, 204);
+    for (const path of ["/api/users/me/consultations", "/api/users/me/views?page=1&limit=12", "/api/users/me/search-alerts"]) {
+      assert.equal((await request(baseUrl, path, { token: signAccessToken(adminId) })).status, 200);
+    }
+    assert.equal((await request(baseUrl, "/api/users/me/search-alerts", {
+      method: "POST", token: signAccessToken(adminId),
+      body: { name: "Casas", operationType: "sale", propertyType: null, provinceId: null, cityId: null, currency: null, minPrice: null, maxPrice: null },
+    })).status, 201);
     assert.equal((await request(baseUrl, "/api/users/me/favorites", {
       token: signAccessToken(adminId),
-    })).status, 403);
+    })).status, 200);
+    assert.equal((await request(baseUrl, `/api/users/me/favorites/${propertyId}`, {
+      method: "PUT", token: signAccessToken(adminId),
+    })).status, 200);
+    assert.equal((await request(baseUrl, `/api/users/me/favorites/${propertyId}`, {
+      method: "DELETE", token: signAccessToken(adminId),
+    })).status, 204);
+    assert.equal(addFavoriteRecord.mock.callCount(), 1);
+    assert.equal(removeFavoriteRecord.mock.callCount(), 1);
     assert.equal((await request(baseUrl, "/api/publisher/metrics", {
       token: signAccessToken(interestedId),
     })).status, 403);
@@ -602,4 +643,43 @@ test("HTTP de notificaciones requiere JWT", async (t) => {
     assert.equal(result.status, 200);
     assert.deepEqual(result.body, { notifications: [], unreadCount: 0 });
   });
+});
+
+test("HTTP de notificaciones del admin lista y marca sólo las propias", async (t) => {
+  t.mock.method(User, "findByPk", async (id) => ({ id, role: id === adminId ? "admin" : "interested", accountStatus: "active" }));
+  const own = notification({ userId: adminId, type: "new_property_match", consultationId: null, searchAlertId: consultationId, propertyId });
+  const find = t.mock.method(Notification, "findAll", async ({ where }) => {
+    assert.deepEqual(where, { userId: adminId });
+    return [own];
+  });
+  const count = t.mock.method(Notification, "count", async ({ where }) => {
+    assert.equal(where.userId, adminId);
+    return 1;
+  });
+  const findOne = t.mock.method(Notification, "findOne", async ({ where }) => where.userId === adminId ? own : null);
+  const update = t.mock.method(Notification, "update", async (_values, { where }) => {
+    assert.equal(where.userId, adminId);
+    return [1];
+  });
+  await withServer(async (baseUrl) => {
+    const token = signAccessToken(adminId);
+    const listed = await request(baseUrl, "/api/notifications", { token });
+    assert.equal(listed.status, 200);
+    assert.equal(listed.body.notifications[0].type, "new_property_match");
+    assert.equal(listed.body.notifications[0].propertyId, propertyId);
+    assert.equal(listed.body.unreadCount, 1);
+    assert.equal((await request(baseUrl, `/api/notifications/${notificationId}/read`, {
+      method: "PATCH", token: signAccessToken(interestedId),
+    })).status, 404);
+    assert.equal((await request(baseUrl, `/api/notifications/${notificationId}/read`, {
+      method: "PATCH", token,
+    })).status, 200);
+    assert.equal((await request(baseUrl, "/api/notifications/read-all", {
+      method: "PATCH", token,
+    })).status, 200);
+  });
+  assert.equal(find.mock.callCount(), 1);
+  assert.equal(count.mock.callCount(), 1);
+  assert.equal(findOne.mock.callCount(), 2);
+  assert.equal(update.mock.callCount(), 1);
 });

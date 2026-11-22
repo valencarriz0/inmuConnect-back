@@ -323,13 +323,17 @@ test("todas las áreas admin exigen admin y bloquean interested/publisher", asyn
   t.mock.method(Property, "count", async () => 0);
   t.mock.method(PropertyView, "count", async () => 0);
   t.mock.method(Consultation, "count", async () => 0);
+  const statisticsQueries = t.mock.method(sequelize, "query", async () => []);
 
   await withServer(async (baseUrl) => {
-    for (const path of ["/api/admin/users", "/api/admin/properties", "/api/admin/metrics"]) {
+    for (const path of ["/api/admin/users", "/api/admin/properties", "/api/admin/metrics", "/api/admin/metrics/statistics?period=90"]) {
       assert.equal((await request(baseUrl, path)).status, 401);
       assert.equal((await request(baseUrl, path, signAccessToken(interestedId))).status, 403);
       assert.equal((await request(baseUrl, path, signAccessToken(publisherId))).status, 403);
       assert.equal((await request(baseUrl, path, signAccessToken(adminId))).status, 200);
     }
+    assert.equal(statisticsQueries.mock.callCount(), 3);
+    assert.equal((await request(baseUrl, "/api/admin/metrics/statistics?period=31", signAccessToken(adminId))).status, 400);
+    assert.equal(statisticsQueries.mock.callCount(), 3);
   });
 });

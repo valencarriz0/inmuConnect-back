@@ -1,7 +1,8 @@
-import { Op } from "sequelize";
+import { col, fn, Op } from "sequelize";
 import AppError from "../../errors/AppError.js";
 import User from "../../models/User.js";
 import serializeUser from "../../serializers/userSerializer.js";
+import { containsSearchText } from "./adminSearch.js";
 
 const attributes = [
   "id", "firstName", "lastName", "email", "phone", "role", "accountStatus", "createdAt", "updatedAt",
@@ -19,10 +20,11 @@ async function findManagedUser(id) {
 
 export async function listAdminUsers(filters) {
   const where = { role: managedRoles(filters.role) };
+  if (filters.id) where.id = filters.id;
   if (filters.status) where.accountStatus = filters.status;
   if (filters.q) {
-    where[Op.or] = ["firstName", "lastName", "email"]
-      .map((field) => ({ [field]: { [Op.iLike]: `%${filters.q}%` } }));
+    where[Op.or] = [fn("concat_ws", " ", col("first_name"), col("last_name")), col("email")]
+      .map((column) => containsSearchText(column, filters.q));
   }
   const { count, rows } = await User.findAndCountAll({
     attributes,

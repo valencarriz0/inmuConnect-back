@@ -8,6 +8,7 @@ export const adminUserParamsSchema = Joi.object({
 });
 
 export const adminUserListSchema = Joi.object({
+  id: adminUserParamsSchema.extract("id").optional(),
   q: Joi.string().trim().min(1).max(100),
   role: Joi.string().valid("interested", "publisher"),
   status: Joi.string().valid("active", "disabled"),

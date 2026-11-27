@@ -158,18 +158,22 @@ async function request(baseUrl, path, token) {
 
 test("listado admin busca usuarios y excluye siempre las cuentas admin", async (t) => {
   const find = t.mock.method(User, "findAndCountAll", async () => ({ count: 1, rows: [user()] }));
-  const filters = validateData(adminUserListSchema, { q: "ana", page: 2, limit: 10 });
+  const filters = validateData(adminUserListSchema, { q: "Ana Pérez", page: 2, limit: 10 });
   const result = await listAdminUsers(filters);
   const options = find.mock.calls[0].arguments[0];
   assert.deepEqual(options.where.role[Op.in], ["interested", "publisher"]);
-  assert.equal(options.where[Op.or].length, 3);
-  assert.equal(options.where[Op.or][0].firstName[Op.iLike], "%ana%");
+  const sql = sequelize.getQueryInterface().queryGenerator.getWhereConditions(options.where);
+  assert.match(sql, /concat_ws\(' ', "first_name", "last_name"\)/);
+  assert.match(sql, /LIKE '%ana perez%'/);
+  assert.match(sql, /lower\("email"\)/);
   assert.equal(options.offset, 10);
   assert.equal(result.users[0].email, "ana@example.com");
   assert.deepEqual(result.pagination, { page: 2, limit: 10, total: 1, totalPages: 1 });
 });
 
 test("filtros de usuarios aceptan sólo roles y estados administrables", () => {
+  assert.equal(validateData(adminUserListSchema, { id: publisherId }).id, publisherId);
+  assert.throws(() => validateData(adminUserListSchema, { id: "inválido" }), { statusCode: 400 });
   assert.equal(validateData(adminUserListSchema, { role: "publisher" }).role, "publisher");
   assert.equal(validateData(adminUserListSchema, { status: "disabled" }).status, "disabled");
   assert.throws(() => validateData(adminUserListSchema, { role: "admin" }), { statusCode: 400 });
@@ -213,16 +217,39 @@ test("publisher no puede quedar sin teléfono mediante edición admin", async (t
 test("listado admin de propiedades aplica estado, publisher, búsqueda y paginación", async (t) => {
   const find = t.mock.method(Property, "findAndCountAll", async () => ({ count: 1, rows: [property()] }));
   const filters = validateData(adminPropertyListSchema, {
-    status: "paused", publisherId, q: "casa", page: 2, limit: 5,
+    status: "paused", publisherId, q: "Colón 123", provinceId, propertyType: "house", operationType: "sale", sort: "updated", page: 2, limit: 5,
   });
   const result = await listAdminProperties(filters);
   const options = find.mock.calls[0].arguments[0];
   assert.equal(options.where.publicationStatus, "paused");
   assert.equal(options.where.publisherId, publisherId);
-  assert.equal(options.where[Op.or][0].title[Op.iLike], "%casa%");
+  assert.equal(options.where.operationType, "sale");
+  assert.equal(options.where.propertyType, "house");
+  assert.deepEqual(options.include.find((item) => item.association === "city").where, { provinceId });
+  assert.deepEqual(options.order, [["updatedAt", "DESC"], ["id", "ASC"]]);
+  const sql = sequelize.getQueryInterface().queryGenerator.getWhereConditions(options.where, "Property", Property);
+  assert.match(sql, /concat_ws\(' ', "Property"\."street", "Property"\."street_number"\)/);
+  assert.match(sql, /LIKE '%colon 123%'/);
   assert.equal(options.distinct, true);
   assert.equal(options.offset, 5);
   assert.equal(result.properties[0].publisherId, publisherId);
+});
+
+test("listado admin encuentra por ID exacto en todos los estados y pagina sobre la consulta filtrada", async (t) => {
+  const statements = [];
+  t.mock.method(sequelize, "query", async (sql) => {
+    statements.push(sql);
+    return sql.startsWith("SELECT count(") ? { count: "23" } : [];
+  });
+  const result = await listAdminProperties(validateData(adminPropertyListSchema, { q: propertyId, cityId, page: 2 }));
+  assert.deepEqual(result.pagination, { page: 2, limit: 20, total: 23, totalPages: 2 });
+  for (const sql of statements) {
+    assert.ok(sql.includes(`"Property"."id" = '${propertyId}'`));
+    assert.ok(sql.includes(`"Property"."city_id" = '${cityId}'`));
+    assert.match(sql, /"publication_status" IN \('active', 'paused', 'deleted'\)/);
+  }
+  assert.ok(statements.some((sql) => sql.includes("LIMIT 20 OFFSET 20")));
+  assert.throws(() => validateData(adminPropertyListSchema, { provinceId, cityId }), { statusCode: 400 });
 });
 
 test("PATCH admin prohíbe imágenes y campos controlados", () => {

@@ -1,7 +1,8 @@
-import { Op } from "sequelize";
+import { col, fn, Op } from "sequelize";
 import AppError from "../../errors/AppError.js";
 import { Property } from "../../models/index.js";
 import { serializePublisherProperty } from "../../serializers/publisherPropertySerializer.js";
+import { containsSearchText } from "./adminSearch.js";
 import {
   deletePublisherProperty,
   getPublisherProperty,
@@ -18,17 +19,21 @@ const attributes = [
   "commissions", "publicationStatus", "latitude", "longitude", "createdAt", "updatedAt",
 ];
 
-const includes = [
-  {
-    association: "city",
-    attributes: ["id", "name", "provinceId"],
-    required: true,
-    include: [{ association: "province", attributes: ["id", "name"], required: true }],
-  },
+const cityInclude = {
+  association: "city",
+  attributes: ["id", "name", "provinceId"],
+  required: true,
+  include: [{ association: "province", attributes: ["id", "name"], required: true }],
+};
+const propertyIncludes = [
+  { association: "publisher", attributes: ["userId", "agencyName"], required: false,
+    include: [{ association: "user", attributes: ["firstName", "lastName"], required: false }] },
   { association: "images", attributes: ["url", "position"], required: false },
   { association: "services", attributes: ["id", "code", "name"], through: { attributes: [] }, required: false },
   { association: "amenities", attributes: ["id", "code", "name"], through: { attributes: [] }, required: false },
 ];
+const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const propertySort = { recent: ["createdAt", "DESC"], oldest: ["createdAt", "ASC"], updated: ["updatedAt", "DESC"] };
 
 async function publisherIdFor(id) {
   const property = await Property.findByPk(id, { attributes: ["id", "publisherId"] });
@@ -44,18 +49,22 @@ export async function listAdminProperties(filters) {
   };
   if (filters.publisherId) where.publisherId = filters.publisherId;
   if (filters.operationType) where.operationType = filters.operationType;
-  if (filters.q) {
+  if (filters.propertyType) where.propertyType = filters.propertyType;
+  if (filters.cityId) where.cityId = filters.cityId;
+  if (filters.q && uuid.test(filters.q)) where.id = filters.q;
+  else if (filters.q) {
+    const address = fn("concat_ws", " ", col("Property.street"), col("Property.street_number"));
     where[Op.or] = [
-      { title: { [Op.iLike]: `%${filters.q}%` } },
-      { description: { [Op.iLike]: `%${filters.q}%` } },
-    ];
+      col("Property.title"), col("Property.description"), address,
+    ].map((column) => containsSearchText(column, filters.q));
   }
+  const city = filters.provinceId ? { ...cityInclude, where: { provinceId: filters.provinceId } } : cityInclude;
   const { count, rows } = await Property.findAndCountAll({
     attributes,
     where,
-    include: includes,
+    include: [city, ...propertyIncludes],
     distinct: true,
-    order: [["createdAt", "DESC"], ["id", "ASC"]],
+    order: [propertySort[filters.sort] ?? propertySort.recent, ["id", "ASC"]],
     limit: filters.limit,
     offset: (filters.page - 1) * filters.limit,
   });
@@ -64,6 +73,11 @@ export async function listAdminProperties(filters) {
     properties: rows.map((property) => ({
       ...serializePublisherProperty(property),
       publisherId: property.publisherId,
+      publisher: property.publisher ? {
+        firstName: property.publisher.user?.firstName,
+        lastName: property.publisher.user?.lastName,
+        agencyName: property.publisher.agencyName,
+      } : null,
     })),
     pagination: {
       page: filters.page,

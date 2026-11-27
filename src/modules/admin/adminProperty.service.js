@@ -1,11 +1,10 @@
 import { col, fn, Op } from "sequelize";
 import AppError from "../../errors/AppError.js";
-import { Property } from "../../models/index.js";
+import { Consultation, Property, PropertyView } from "../../models/index.js";
 import { serializePublisherProperty } from "../../serializers/publisherPropertySerializer.js";
 import { containsSearchText } from "./adminSearch.js";
 import {
   deletePublisherProperty,
-  getPublisherProperty,
   getPublisherPropertyHistory,
   pausePublisherProperty,
   reactivatePublisherProperty,
@@ -34,6 +33,18 @@ const propertyIncludes = [
 ];
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const propertySort = { recent: ["createdAt", "DESC"], oldest: ["createdAt", "ASC"], updated: ["updatedAt", "DESC"] };
+
+function serializeAdminProperty(property) {
+  return {
+    ...serializePublisherProperty(property),
+    publisherId: property.publisherId,
+    publisher: property.publisher ? {
+      firstName: property.publisher.user?.firstName,
+      lastName: property.publisher.user?.lastName,
+      agencyName: property.publisher.agencyName,
+    } : null,
+  };
+}
 
 async function publisherIdFor(id) {
   const property = await Property.findByPk(id, { attributes: ["id", "publisherId"] });
@@ -70,15 +81,7 @@ export async function listAdminProperties(filters) {
   });
   const total = typeof count === "number" ? count : count.length;
   return {
-    properties: rows.map((property) => ({
-      ...serializePublisherProperty(property),
-      publisherId: property.publisherId,
-      publisher: property.publisher ? {
-        firstName: property.publisher.user?.firstName,
-        lastName: property.publisher.user?.lastName,
-        agencyName: property.publisher.agencyName,
-      } : null,
-    })),
+    properties: rows.map(serializeAdminProperty),
     pagination: {
       page: filters.page,
       limit: filters.limit,
@@ -89,8 +92,18 @@ export async function listAdminProperties(filters) {
 }
 
 export async function getAdminProperty(id) {
-  const publisherId = await publisherIdFor(id);
-  return getPublisherProperty(id, publisherId);
+  const property = await Property.findByPk(id, {
+    attributes,
+    include: [cityInclude, ...propertyIncludes],
+  });
+  if (!property) throw new AppError(404, "Propiedad no encontrada.");
+
+  const where = { propertyId: id, createdAt: { [Op.lt]: new Date() } };
+  const [views, consultations] = await Promise.all([
+    PropertyView.count({ where }),
+    Consultation.count({ where }),
+  ]);
+  return { property: serializeAdminProperty(property), activity: { views, consultations } };
 }
 
 export async function updateAdminProperty(id, adminId, data) {

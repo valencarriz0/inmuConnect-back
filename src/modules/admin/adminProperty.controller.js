@@ -5,7 +5,7 @@ export async function list(req, res) {
 }
 
 export async function detail(req, res) {
-  res.status(200).json({ property: await service.getAdminProperty(req.params.id) });
+  res.status(200).json(await service.getAdminProperty(req.params.id));
 }
 
 export async function update(req, res) {

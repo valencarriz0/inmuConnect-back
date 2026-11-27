@@ -23,6 +23,7 @@ import {
 import { getAdminMetrics } from "../src/modules/admin/adminMetric.service.js";
 import {
   deleteAdminProperty,
+  getAdminProperty,
   getAdminPropertyHistory,
   listAdminProperties,
   pauseAdminProperty,
@@ -250,6 +251,34 @@ test("listado admin encuentra por ID exacto en todos los estados y pagina sobre 
   }
   assert.ok(statements.some((sql) => sql.includes("LIMIT 20 OFFSET 20")));
   assert.throws(() => validateData(adminPropertyListSchema, { provinceId, cityId }), { statusCode: 400 });
+});
+
+test("detalle admin incluye titular, inmobiliaria y actividad de la publicación", async (t) => {
+  const record = property({
+    publicationStatus: "paused",
+    publisher: { agencyName: "Inmobiliaria Centro", user: { firstName: "Ana", lastName: "Pérez" } },
+  });
+  const find = t.mock.method(Property, "findByPk", async (id) => id === propertyId ? record : null);
+  const viewCount = t.mock.method(PropertyView, "count", async () => 8);
+  const consultationCount = t.mock.method(Consultation, "count", async () => 2);
+
+  const result = await getAdminProperty(propertyId);
+
+  assert.equal(result.property.publicationStatus, "paused");
+  assert.equal(result.property.publisherId, publisherId);
+  assert.deepEqual(result.property.publisher, { firstName: "Ana", lastName: "Pérez", agencyName: "Inmobiliaria Centro" });
+  assert.deepEqual(result.activity, { views: 8, consultations: 2 });
+  const publisherInclude = find.mock.calls[0].arguments[1].include.find(({ association }) => association === "publisher");
+  assert.deepEqual(publisherInclude.include[0].attributes, ["firstName", "lastName"]);
+  for (const count of [viewCount, consultationCount]) {
+    const { where } = count.mock.calls[0].arguments[0];
+    assert.equal(where.propertyId, propertyId);
+    assert.ok(where.createdAt[Op.lt] instanceof Date);
+  }
+
+  await assert.rejects(getAdminProperty(cityId), { statusCode: 404 });
+  assert.equal(viewCount.mock.callCount(), 1);
+  assert.equal(consultationCount.mock.callCount(), 1);
 });
 
 test("PATCH admin prohíbe imágenes y campos controlados", () => {

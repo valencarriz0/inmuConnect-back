@@ -10,7 +10,7 @@ export const createConsultationSchema = Joi.object({
   lastName: Joi.string().trim().min(2).max(100).required(),
   email: Joi.string().trim().custom(normalizeEmail).email({ tlds: { allow: false } }).max(254).required(),
   phone: Joi.string().trim().min(1).max(50).required(),
-  message: Joi.string().trim().min(1).max(5000).allow(null),
+  message: Joi.string().trim().min(1).max(250).allow(null),
 });
 
 export const publisherConsultationQuerySchema = Joi.object({ propertyId: uuid });

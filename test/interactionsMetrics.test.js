@@ -235,12 +235,15 @@ test("validación de consulta normaliza y rechaza campos inválidos", () => {
   });
   assert.equal(valid.email, "ana@example.com");
   assert.equal(valid.message, "Mensaje");
+  const maxLengthMessage = "m".repeat(250);
+  assert.equal(validateData(createConsultationSchema, { ...consultationInput, message: maxLengthMessage }).message, maxLengthMessage);
   for (const body of [
     { ...consultationInput, firstName: "A" },
     { ...consultationInput, lastName: "B" },
     { ...consultationInput, email: "invalido" },
     { ...consultationInput, phone: "   " },
     { ...consultationInput, message: "   " },
+    { ...consultationInput, message: `${maxLengthMessage}x` },
     { ...consultationInput, userId: interestedId },
   ]) assert.throws(() => validateData(createConsultationSchema, body), { statusCode: 400 });
 });

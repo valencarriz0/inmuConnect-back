@@ -412,12 +412,24 @@ test("47. búsqueda unificada limita la respuesta a 10 resultados", async (t) =>
   assert.equal(result.locations.length, 10);
 });
 
-test("48. búsqueda usa ILIKE case-insensitive y prioriza prefijos", async (t) => {
-  const provinceFind = t.mock.method(Province, "findAll", async () => [province({ name: "Aires del Sur" })]);
-  t.mock.method(City, "findAll", async () => [city({ name: "Buenos Aires" })]);
-  const result = await searchLocations("AIRES");
-  assert.equal(provinceFind.mock.calls[0].arguments[0].where.name[Op.iLike], "%AIRES%");
-  assert.equal(result.locations[0].name, "Aires del Sur");
+test("48. búsqueda ignora tildes y mayúsculas y prioriza prefijos", async (t) => {
+  const cordoba = province({ name: "Córdoba" });
+  const provinceFind = t.mock.method(Province, "findAll", async () => [cordoba]);
+  const cityFind = t.mock.method(City, "findAll", async () => [city({ name: "Alta Córdoba", province: cordoba })]);
+  const result = await searchLocations("CORDOBA");
+  assert.deepEqual(await searchLocations("Córdoba"), result);
+  assert.deepEqual(await searchLocations("Co\u0301rdoba"), result);
+  assert.deepEqual(result.locations.map(({ label }) => label), ["Córdoba", "Alta Córdoba, Córdoba"]);
+
+  const { queryGenerator } = Province.sequelize.getQueryInterface();
+  for (const [model, find] of [[Province, provinceFind], [City, cityFind]]) {
+    for (const { arguments: [options] } of find.mock.calls) {
+      assert.equal(
+        queryGenerator.whereQuery(options.where),
+        `WHERE regexp_replace(pg_catalog.normalize("${model.name}"."name", 'NFD'), '[\u0300-\u036f]', '', 'g') ILIKE '%cordoba%'`,
+      );
+    }
+  }
 });
 
 test("HTTP conecta los cinco endpoints públicos sin consultar Supabase real", async (t) => {

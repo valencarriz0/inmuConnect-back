@@ -1,4 +1,4 @@
-import { Op } from "sequelize";
+import { col, fn, Op, where } from "sequelize";
 import { City, Province } from "../../models/index.js";
 import AppError from "../../errors/AppError.js";
 import nominatimClient from "../../integrations/nominatim/nominatimClient.js";
@@ -27,28 +27,38 @@ export async function listCities(provinceId) {
   return { cities: cities.map(serializeCity) };
 }
 
+const combiningMarksPattern = "[\u0300-\u036f]";
+const combiningMarks = new RegExp(combiningMarksPattern, "gu");
+
 function normalized(value) {
-  return value.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase("es");
+  return value.normalize("NFD").replace(combiningMarks, "").toLocaleLowerCase("es");
+}
+
+function matchLocationName(model, pattern) {
+  const name = fn("pg_catalog.normalize", col(`${model.name}.name`), "NFD");
+  return where(fn("regexp_replace", name, combiningMarksPattern, "", "g"), Op.iLike, pattern);
 }
 
 export async function searchLocations(query) {
-  const match = { [Op.iLike]: `%${query}%` };
+  const prefix = normalized(query);
+  if (!prefix) return { locations: [] };
+
+  const pattern = `%${prefix}%`;
   const [provinces, cities] = await Promise.all([
     Province.findAll({
       attributes: ["id", "name"],
-      where: { name: match },
+      where: matchLocationName(Province, pattern),
       order: [["name", "ASC"]],
       limit: 10,
     }),
     City.findAll({
       attributes: ["id", "name", "provinceId"],
-      where: { name: match },
+      where: matchLocationName(City, pattern),
       include: [{ association: "province", attributes: ["id", "name"], required: true }],
       order: [["name", "ASC"]],
       limit: 10,
     }),
   ]);
-  const prefix = normalized(query);
   const results = [
     ...provinces.map(serializeProvinceResult),
     ...cities.map(serializeCityResult),

@@ -590,6 +590,62 @@ test("HTTP: interested y publisher no acceden a admin; admin lista pending por d
   });
 });
 
+test("HTTP permite volver a solicitar con el mismo CUIT y muestra al administrador la nueva solicitud pendiente", async (t) => {
+  const { transaction, state } = managedTransaction(t);
+  const applicant = buildUser();
+  const admin = buildUser({ id: adminId, role: "admin" });
+  const rejected = buildApplication({
+    status: "rejected", taxId: "30123456780", reviewedAt: new Date("2026-01-03T00:00:00Z"), reviewedBy: adminId,
+    rejectionReason: "Revisá tus datos.",
+  });
+  const newId = "1e7e5b88-1a5c-4f26-86d9-0e8da651c7b2";
+  const applications = [rejected];
+  const matching = (where) => {
+    const statuses = where.status?.[Op.in] ?? (where.status ? [where.status] : null);
+    return applications.filter((application) => (
+      (!where.userId || application.userId === where.userId) &&
+      (!where.taxId || application.taxId === where.taxId) &&
+      (!statuses || statuses.includes(application.status))
+    ));
+  };
+  t.mock.method(User, "findByPk", async (id) => id === adminId ? admin : applicant);
+  t.mock.method(User, "findAll", async () => [{ id: adminId }]);
+  t.mock.method(PublisherApplication, "findOne", async ({ where, order }) => matching(where).at(order ? -1 : 0) ?? null);
+  t.mock.method(PublisherApplication, "findAll", async ({ where }) => matching(where).map((application) => Object.assign(application, { applicant })));
+  t.mock.method(PublisherApplication, "create", async (values, options) => {
+    assert.equal(options.transaction, transaction);
+    const application = buildApplication({ ...values, id: newId, createdAt: new Date("2026-01-04T00:00:00Z") });
+    applications.push(application);
+    return application;
+  });
+  const notify = t.mock.method(Notification, "bulkCreate", async (rows) => rows);
+
+  await withServer(async (baseUrl) => {
+    const token = signAccessToken(userId);
+    const adminToken = signAccessToken(adminId);
+    const previous = await http(baseUrl, "/api/publisher-applications/me", { token });
+    assert.equal(previous.body.application.status, "rejected");
+
+    const submitted = await http(baseUrl, "/api/publisher-applications", { method: "POST", body: applicationBody, token });
+    assert.equal(submitted.status, 201);
+    assert.equal(submitted.body.application.status, "pending");
+    assert.equal(submitted.body.application.id, newId);
+    assert.equal(submitted.body.application.taxId, rejected.taxId);
+
+    const latest = await http(baseUrl, "/api/publisher-applications/me", { token });
+    assert.equal(latest.body.application.id, newId);
+    const pending = await http(baseUrl, "/api/admin/publisher-applications?status=pending", { token: adminToken });
+    assert.equal(pending.status, 200);
+    assert.deepEqual(pending.body.applications.map(({ id }) => id), [newId]);
+    const history = await http(baseUrl, "/api/admin/publisher-applications?status=rejected", { token: adminToken });
+    assert.deepEqual(history.body.applications.map(({ id }) => id), [rejected.id]);
+  });
+
+  assert.equal(state.commits, 1);
+  assert.equal(notify.mock.callCount(), 1);
+  assert.equal(notify.mock.calls[0].arguments[0][0].publisherApplicationId, newId);
+});
+
 test("HTTP rechaza userId en solicitud autenticada antes de crear", async (t) => {
   const current = buildUser();
   t.mock.method(User, "findByPk", async () => current);

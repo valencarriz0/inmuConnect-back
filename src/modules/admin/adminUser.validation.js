@@ -12,6 +12,7 @@ export const adminUserListSchema = Joi.object({
   q: Joi.string().trim().min(1).max(100),
   role: Joi.string().valid("interested", "publisher"),
   status: Joi.string().valid("active", "disabled"),
+  sort: Joi.string().valid("recent", "oldest", "alphabetical").default("recent"),
   page: Joi.number().integer().min(1).default(1),
   limit: Joi.number().integer().min(1).max(100).default(20),
 });

@@ -2,11 +2,16 @@ import { col, fn, Op } from "sequelize";
 import AppError from "../../errors/AppError.js";
 import User from "../../models/User.js";
 import serializeUser from "../../serializers/userSerializer.js";
-import { containsSearchText } from "./adminSearch.js";
+import { containsSearchText, normalizeSearchColumn } from "./adminSearch.js";
 
 const attributes = [
   "id", "firstName", "lastName", "email", "phone", "role", "accountStatus", "createdAt", "updatedAt",
 ];
+const userSort = {
+  recent: [["createdAt", "DESC"]],
+  oldest: [["createdAt", "ASC"]],
+  alphabetical: [[normalizeSearchColumn(col("last_name")), "ASC"], [normalizeSearchColumn(col("first_name")), "ASC"]],
+};
 
 function managedRoles(role) {
   return role ?? { [Op.in]: ["interested", "publisher"] };
@@ -29,7 +34,7 @@ export async function listAdminUsers(filters) {
   const { count, rows } = await User.findAndCountAll({
     attributes,
     where,
-    order: [["createdAt", "DESC"], ["id", "ASC"]],
+    order: [...(userSort[filters.sort] ?? userSort.recent), ["id", "ASC"]],
     limit: filters.limit,
     offset: (filters.page - 1) * filters.limit,
   });

@@ -170,9 +170,19 @@ test("listado admin busca usuarios y excluye siempre las cuentas admin", async (
   assert.equal(options.offset, 10);
   assert.equal(result.users[0].email, "ana@example.com");
   assert.deepEqual(result.pagination, { page: 2, limit: 10, total: 1, totalPages: 1 });
+  assert.deepEqual(options.order, [["createdAt", "DESC"], ["id", "ASC"]]);
+
+  await listAdminUsers(validateData(adminUserListSchema, { sort: "oldest" }));
+  assert.deepEqual(find.mock.calls[1].arguments[0].order, [["createdAt", "ASC"], ["id", "ASC"]]);
+
+  await listAdminUsers(validateData(adminUserListSchema, { sort: "alphabetical", page: 2, limit: 10 }));
+  const alphabetical = find.mock.calls[2].arguments[0];
+  const alphabeticalQuery = sequelize.getQueryInterface().queryGenerator.selectQuery("users", alphabetical, User);
+  assert.match(alphabeticalQuery, /ORDER BY translate\(lower\("last_name"\), 'áéíóúüñ', 'aeiouun'\) ASC, translate\(lower\("first_name"\), 'áéíóúüñ', 'aeiouun'\) ASC, "User"\."id" ASC LIMIT 10 OFFSET 10/);
 });
 
 test("filtros de usuarios aceptan sólo roles y estados administrables", () => {
+  assert.throws(() => validateData(adminUserListSchema, { sort: "inválido" }), { statusCode: 400 });
   assert.equal(validateData(adminUserListSchema, { id: publisherId }).id, publisherId);
   assert.throws(() => validateData(adminUserListSchema, { id: "inválido" }), { statusCode: 400 });
   assert.equal(validateData(adminUserListSchema, { role: "publisher" }).role, "publisher");

@@ -119,7 +119,7 @@ test("las 26 FK tienen asociaciones en ambos sentidos y acciones idénticas a Po
 
 test("AuthToken almacena hashes, propósitos y pertenece al usuario", () => {
   const attributes = models.AuthToken.getAttributes();
-  assert.deepEqual(Object.keys(attributes).sort(), ["id", "userId", "purpose", "tokenHash", "expiresAt", "usedAt", "createdAt"].sort());
+  assert.deepEqual(Object.keys(attributes).sort(), ["id", "userId", "purpose", "tokenHash", "expiresAt", "usedAt", "createdAt", "pendingEmail"].sort());
   assert.equal(models.AuthToken.associations.user.target, models.User);
   assert.equal(models.User.associations.authTokens.target, models.AuthToken);
 });

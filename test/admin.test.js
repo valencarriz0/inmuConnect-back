@@ -6,11 +6,15 @@ import { test } from "node:test";
 import { Op } from "sequelize";
 import app from "../src/app.js";
 import sequelize from "../src/config/database.js";
+import AdminUserAction from "../src/models/AdminUserAction.js";
+import AuthToken from "../src/models/AuthToken.js";
+import { mailer } from "../src/integrations/mail/mailer.js";
 import { validateData } from "../src/middlewares/validate.js";
 import {
   Amenity,
   City,
   Consultation,
+  Notification,
   Property,
   PropertyAmenity,
   PropertyChangeHistory,
@@ -38,12 +42,8 @@ import {
   disableAdminUser,
   listAdminUsers,
   reactivateAdminUser,
-  updateAdminUser,
 } from "../src/modules/admin/adminUser.service.js";
-import {
-  adminUpdateUserSchema,
-  adminUserListSchema,
-} from "../src/modules/admin/adminUser.validation.js";
+import { adminUserListSchema } from "../src/modules/admin/adminUser.validation.js";
 import { signAccessToken } from "../src/utils/jwt.js";
 
 const adminId = "97b55e08-ac69-48de-b8f4-032fc8695c33";
@@ -157,71 +157,145 @@ async function request(baseUrl, path, token) {
   return { status: response.status, body: await response.json() };
 }
 
-test("listado admin busca usuarios y excluye siempre las cuentas admin", async (t) => {
-  const find = t.mock.method(User, "findAndCountAll", async () => ({ count: 1, rows: [user()] }));
+test("listado admin busca usuarios de todos los roles y devuelve los datos de cuenta", async (t) => {
+  const emailVerifiedAt = new Date("2026-01-02T00:00:00Z");
+  const publisherProfile = { publisherType: "agency", agencyName: "Inmobiliaria Centro", taxId: "30123456789" };
+  const find = t.mock.method(User, "findAndCountAll", async () => ({
+    count: 3,
+    rows: [user(), user({ id: publisherId, role: "publisher", emailVerifiedAt, publisherProfile }), user({ id: adminId, role: "admin" })],
+  }));
   const filters = validateData(adminUserListSchema, { q: "Ana Pérez", page: 2, limit: 10 });
   const result = await listAdminUsers(filters);
   const options = find.mock.calls[0].arguments[0];
-  assert.deepEqual(options.where.role[Op.in], ["interested", "publisher"]);
+  assert.equal(options.where.role, undefined);
+  assert.ok(options.attributes.includes("emailVerifiedAt"));
+  assert.deepEqual(options.include, [{ association: "publisherProfile", attributes: ["publisherType", "agencyName"], required: false }]);
   const sql = sequelize.getQueryInterface().queryGenerator.getWhereConditions(options.where);
   assert.match(sql, /concat_ws\(' ', "first_name", "last_name"\)/);
   assert.match(sql, /LIKE '%ana perez%'/);
   assert.match(sql, /lower\("email"\)/);
   assert.equal(options.offset, 10);
   assert.equal(result.users[0].email, "ana@example.com");
-  assert.deepEqual(result.pagination, { page: 2, limit: 10, total: 1, totalPages: 1 });
+  assert.equal(result.users[0].emailVerifiedAt, null);
+  assert.equal(result.users[0].publisherProfile, null);
+  assert.equal(result.users[1].emailVerifiedAt, emailVerifiedAt);
+  assert.deepEqual(result.users[1].publisherProfile, { publisherType: "agency", agencyName: "Inmobiliaria Centro" });
+  assert.equal(result.users[2].role, "admin");
+  assert.deepEqual(result.pagination, { page: 2, limit: 10, total: 3, totalPages: 1 });
   assert.deepEqual(options.order, [["createdAt", "DESC"], ["id", "ASC"]]);
 
   await listAdminUsers(validateData(adminUserListSchema, { sort: "oldest" }));
   assert.deepEqual(find.mock.calls[1].arguments[0].order, [["createdAt", "ASC"], ["id", "ASC"]]);
 
   await listAdminUsers(validateData(adminUserListSchema, { sort: "alphabetical", page: 2, limit: 10 }));
-  const alphabetical = find.mock.calls[2].arguments[0];
-  const alphabeticalQuery = sequelize.getQueryInterface().queryGenerator.selectQuery("users", alphabetical, User);
+  const query = t.mock.method(sequelize, "query", async () => []);
+  await User.findAll(find.mock.calls[2].arguments[0]);
+  const alphabeticalQuery = query.mock.calls[0].arguments[0];
+  assert.match(alphabeticalQuery, /LEFT OUTER JOIN "inmobiliaria"\."publisher_profiles" AS "publisherProfile"/);
   assert.match(alphabeticalQuery, /ORDER BY translate\(lower\("last_name"\), 'áéíóúüñ', 'aeiouun'\) ASC, translate\(lower\("first_name"\), 'áéíóúüñ', 'aeiouun'\) ASC, "User"\."id" ASC LIMIT 10 OFFSET 10/);
 });
 
-test("filtros de usuarios aceptan sólo roles y estados administrables", () => {
+test("filtros de usuarios aceptan roles, estados y fechas válidas", async (t) => {
   assert.throws(() => validateData(adminUserListSchema, { sort: "inválido" }), { statusCode: 400 });
   assert.equal(validateData(adminUserListSchema, { id: publisherId }).id, publisherId);
   assert.throws(() => validateData(adminUserListSchema, { id: "inválido" }), { statusCode: 400 });
   assert.equal(validateData(adminUserListSchema, { role: "publisher" }).role, "publisher");
   assert.equal(validateData(adminUserListSchema, { status: "disabled" }).status, "disabled");
-  assert.throws(() => validateData(adminUserListSchema, { role: "admin" }), { statusCode: 400 });
+  assert.equal(validateData(adminUserListSchema, { role: "admin" }).role, "admin");
   assert.throws(() => validateData(adminUserListSchema, { status: "deleted" }), { statusCode: 400 });
-});
-
-test("admin edita únicamente datos básicos sin aceptar rol, password ni email", async (t) => {
-  const record = user();
-  t.mock.method(User, "findOne", async () => record);
-  const input = validateData(adminUpdateUserSchema, { firstName: "  María  ", phone: null });
-  const result = await updateAdminUser(interestedId, input);
-  assert.equal(result.firstName, "María");
-  assert.equal(result.phone, null);
-  for (const field of ["role", "password", "passwordHash", "email", "accountStatus", "id"]) {
-    assert.throws(() => validateData(adminUpdateUserSchema, { [field]: "DO_NOT_EXPOSE" }), { statusCode: 400 });
-  }
+  assert.throws(() => validateData(adminUserListSchema, { registeredFrom: "2026-02-30" }), { statusCode: 400 });
+  assert.throws(() => validateData(adminUserListSchema, { registeredFrom: "2026-02-02", registeredTo: "2026-02-01" }), { statusCode: 400 });
+  const find = t.mock.method(User, "findAndCountAll", async () => ({ rows: [], count: 0 }));
+  await listAdminUsers(validateData(adminUserListSchema, { role: "admin", status: "active", registeredFrom: "2026-02-01", registeredTo: "2026-02-01" }));
+  const { where } = find.mock.calls[0].arguments[0];
+  assert.equal(where.role, "admin");
+  assert.equal(where.accountStatus, "active");
+  assert.equal(where.createdAt[Op.gte].toISOString(), "2026-02-01T03:00:00.000Z");
+  assert.equal(where.createdAt[Op.lt].toISOString(), "2026-02-02T03:00:00.000Z");
 });
 
 test("disable y reactivate son idempotentes y no operan sobre administradores", async (t) => {
+  const transaction = managedTransaction(t);
+  const history = t.mock.method(AdminUserAction, "create", async () => ({}));
   let record = user();
   const find = t.mock.method(User, "findOne", async () => record);
-  assert.equal((await disableAdminUser(interestedId)).accountStatus, "disabled");
-  assert.equal((await disableAdminUser(interestedId)).accountStatus, "disabled");
-  assert.equal((await reactivateAdminUser(interestedId)).accountStatus, "active");
+  assert.equal((await disableAdminUser(interestedId, adminId)).accountStatus, "disabled");
+  assert.equal((await disableAdminUser(interestedId, adminId)).accountStatus, "disabled");
+  assert.equal((await reactivateAdminUser(interestedId, adminId)).accountStatus, "active");
   assert.equal(find.mock.calls[0].arguments[0].where.role[Op.ne], "admin");
+  assert.equal(find.mock.calls[0].arguments[0].lock, transaction.LOCK.UPDATE);
+  assert.deepEqual(history.mock.calls.map(({ arguments: args }) => args), [
+    [{ userId: interestedId, adminId, action: "disabled" }, { transaction }],
+    [{ userId: interestedId, adminId, action: "reactivated" }, { transaction }],
+  ]);
   record = null;
-  await assert.rejects(disableAdminUser(adminId), {
+  await assert.rejects(disableAdminUser(adminId, adminId), {
     statusCode: 404,
     message: "Usuario no encontrado.",
   });
 });
 
-test("publisher no puede quedar sin teléfono mediante edición admin", async (t) => {
-  t.mock.method(User, "findOne", async () => user({ id: publisherId, role: "publisher" }));
-  await assert.rejects(updateAdminUser(publisherId, { phone: null }), {
-    statusCode: 400,
-    message: "El teléfono es obligatorio para usuarios publicadores.",
+test("la API de corrección notifica al titular y registra la solicitud en la misma transacción", async (t) => {
+  const transaction = managedTransaction(t);
+  const admin = user({ id: adminId, role: "admin" });
+  t.mock.method(User, "findByPk", async (id) => id === adminId ? admin : user());
+  const account = user({ id: publisherId, role: "publisher", publisherProfile: { publisherType: "agency" } });
+  t.mock.method(User, "findOne", async () => account);
+  const history = t.mock.method(AdminUserAction, "create", async () => ({}));
+  const notify = t.mock.method(Notification, "create", async () => ({}));
+  const path = `/api/admin/users/${publisherId}/correction-requests`;
+  const payload = { fields: ["taxId", "agencyName"], reason: "  Revisá los datos fiscales.  " };
+  await withServer(async (baseUrl) => {
+    const post = (token, body) => fetch(`${baseUrl}${path}`, {
+      method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify(body),
+    });
+    assert.equal((await post(signAccessToken(interestedId), payload)).status, 403);
+    assert.equal((await post(signAccessToken(adminId), { ...payload, fields: ["taxId", "taxId"] })).status, 400);
+    assert.equal((await post(signAccessToken(adminId), payload)).status, 201);
+  });
+  assert.deepEqual(history.mock.calls[0].arguments, [{
+    userId: publisherId, adminId, action: "correction_requested", details: { ...payload, reason: payload.reason.trim() },
+  }, { transaction }]);
+  const [notification, options] = notify.mock.calls[0].arguments;
+  assert.equal(options.transaction, transaction);
+  assert.equal(notification.userId, publisherId);
+  assert.equal(notification.type, "profile_correction_requested");
+  assert.match(notification.message, /CUIT\/CUIL, Razón social[\s\S]*Revisá los datos fiscales/);
+});
+
+test("la API de recuperación usa el correo registrado y no devuelve el token", async (t) => {
+  managedTransaction(t);
+  t.mock.method(User, "findByPk", async () => user({ id: adminId, role: "admin" }));
+  const account = user();
+  const lookup = t.mock.method(User, "findOne", async () => account);
+  t.mock.method(AuthToken, "update", async () => [0]);
+  const issue = t.mock.method(AuthToken, "create", async () => ({}));
+  t.mock.method(AdminUserAction, "create", async () => ({}));
+  const send = t.mock.method(mailer, "sendPasswordResetEmail", async () => undefined);
+  await withServer(async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/api/admin/users/${interestedId}/password-reset`, {
+      method: "POST", headers: { Authorization: `Bearer ${signAccessToken(adminId)}` },
+    });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { message: "Enlace de recuperación enviado." });
+  });
+  assert.deepEqual(lookup.mock.calls[0].arguments[0].where, { id: interestedId });
+  assert.equal(issue.mock.calls[0].arguments[0].purpose, "password_reset");
+  assert.equal(send.mock.calls[0].arguments[0].to, account.email);
+  assert.notEqual(issue.mock.calls[0].arguments[0].tokenHash, send.mock.calls[0].arguments[0].token);
+});
+
+test("el admin no puede editar los datos personales de una cuenta", async (t) => {
+  t.mock.method(User, "findByPk", async () => user({ id: adminId, role: "admin" }));
+  const find = t.mock.method(User, "findOne", async () => user());
+  await withServer(async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/api/admin/users/${interestedId}`, {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${signAccessToken(adminId)}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ firstName: "María" }),
+    });
+    assert.equal(response.status, 404);
+    assert.equal(find.mock.callCount(), 0);
   });
 });
 

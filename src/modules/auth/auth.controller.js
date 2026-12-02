@@ -13,6 +13,7 @@ export async function resendVerification(req, res) { res.status(200).json(await 
 export async function forgotPassword(req, res) { res.status(200).json(await authService.forgotPassword(req.body)); }
 export async function resetPassword(req, res) { res.status(200).json(await authService.resetPassword(req.body)); }
 export async function changePassword(req, res) { res.status(200).json(await authService.changePassword(req.user, req.body)); }
+export async function changeEmail(req, res) { res.status(200).json(await authService.requestEmailChange(req.user, req.body)); }
 
 export function me(req, res) {
   res.status(200).json({ user: serializeUser(req.user) });

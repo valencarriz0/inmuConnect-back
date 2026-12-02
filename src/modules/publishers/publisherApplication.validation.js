@@ -1,12 +1,9 @@
 import Joi from "joi";
 import { registerSchema } from "../auth/auth.validation.js";
-import { phoneSchema } from "../users/user.validation.js";
+import { phoneSchema, taxIdSchema } from "../users/user.validation.js";
 
 const publisherType = Joi.string().valid("individual", "agency").required();
-const taxId = Joi.string().trim().custom((value, helpers) => {
-  if (!/^\d{11}$|^\d{2}-\d{8}-\d$/.test(value)) return helpers.error("any.invalid");
-  return value.replaceAll("-", "");
-}).required();
+const taxId = taxIdSchema.required();
 const agencyName = Joi.when("publisherType", {
   is: "agency",
   then: Joi.string().trim().min(1).required(),

@@ -14,6 +14,10 @@ export const phoneSchema = Joi.string().trim().allow(null, "").custom((value, he
 export const emailSchema = Joi.string().trim().custom(normalizeEmail).email({ tlds: { allow: false } });
 export const passwordSchema = Joi.string().min(6).max(72).custom((value, helpers) =>
   Buffer.byteLength(value, "utf8") <= 72 ? value : helpers.error("any.invalid"));
+export const taxIdSchema = Joi.string().trim().custom((value, helpers) => {
+  if (!/^\d{11}$|^\d{2}-\d{8}-\d$/.test(value)) return helpers.error("any.invalid");
+  return value.replaceAll("-", "");
+});
 
 export const createUserSchema = Joi.object({
   firstName: name.required(),
@@ -28,6 +32,11 @@ export const updateMeSchema = Joi.object({
   lastName: name,
   phone: phoneSchema,
 }).min(1).unknown(false).required();
+
+export const updateMyPublisherProfileSchema = Joi.object({
+  taxId: taxIdSchema,
+  agencyName: Joi.string().trim().min(1),
+}).min(1).required();
 
 export const propertyViewHistoryQuerySchema = Joi.object({
   page: Joi.number().integer().min(1).default(1),

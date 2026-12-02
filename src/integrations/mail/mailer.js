@@ -24,7 +24,14 @@ export const mailer = {
     const url = link("/restablecer-contrasena", token);
     await transporter.sendMail({
       from: env.MAIL_FROM, to, subject: "Restablecé tu contraseña de InmuConnect",
-      text: `Solicitaste restablecer tu contraseña: ${url}\n\nEste enlace vence en ${env.PASSWORD_RESET_TTL_MINUTES} minutos.`,
+      text: `Usá este enlace para restablecer tu contraseña: ${url}\n\nEste enlace vence en ${env.PASSWORD_RESET_TTL_MINUTES} minutos. Si no esperabas este correo, podés ignorarlo.`,
+    });
+  },
+  async sendEmailChangeConfirmation({ to, token }) {
+    const url = `${link("/verificar-correo", token)}&cambio=correo`;
+    await transporter.sendMail({
+      from: env.MAIL_FROM, to, subject: "Confirmá el cambio de correo en InmuConnect",
+      text: `Confirmá tu nuevo correo: ${url}\n\nEste enlace vence en ${env.EMAIL_VERIFICATION_TTL_MINUTES} minutos.`,
     });
   },
   async sendSearchAlertEmail({ to, alertName, property }) {

@@ -24,6 +24,9 @@ function mapApplicationConflict(error) {
   if (constraint === "publisher_applications_tax_id_open_unique") {
     throw new AppError(409, "El CUIT/CUIL ya está asociado a una solicitud activa.");
   }
+  if (constraint === "publisher_profiles_tax_id_key") {
+    throw new AppError(409, "El CUIT/CUIL ya está registrado.");
+  }
   throw error;
 }
 
@@ -50,6 +53,9 @@ async function ensureNoActiveApplication(userId, taxId, transaction) {
     transaction,
   });
   if (byTaxId) throw new AppError(409, "El CUIT/CUIL ya está asociado a una solicitud activa.");
+  if (await PublisherProfile.findOne({ attributes: ["userId"], where: { taxId }, transaction })) {
+    throw new AppError(409, "El CUIT/CUIL ya está registrado.");
+  }
 }
 
 async function persistApplication(userId, input, transaction) {
@@ -176,12 +182,16 @@ export async function approveApplication(id, adminId) {
       transaction,
       fields: ["phone", "role"],
     });
-    await PublisherProfile.create({
-      userId: applicant.id,
-      publisherType: application.publisherType,
-      taxId: application.taxId,
-      agencyName: application.agencyName ?? null,
-    }, { transaction });
+    try {
+      await PublisherProfile.create({
+        userId: applicant.id,
+        publisherType: application.publisherType,
+        taxId: application.taxId,
+        agencyName: application.agencyName ?? null,
+      }, { transaction });
+    } catch (error) {
+      mapApplicationConflict(error);
+    }
     await application.update({
       status: "approved",
       reviewedAt,

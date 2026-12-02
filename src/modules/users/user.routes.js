@@ -1,6 +1,6 @@
 import { Router } from "express";
-import { updateMe } from "./user.controller.js";
-import { propertyViewHistoryQuerySchema, updateMeSchema } from "./user.validation.js";
+import { getMyPublisherProfile, updateMe, updateMyPublisherProfile } from "./user.controller.js";
+import { propertyViewHistoryQuerySchema, updateMeSchema, updateMyPublisherProfileSchema } from "./user.validation.js";
 import authenticate from "../../middlewares/authenticate.js";
 import validate from "../../middlewares/validate.js";
 import asyncHandler from "../../utils/asyncHandler.js";
@@ -14,6 +14,8 @@ import searchAlertRouter from "../search-alerts/searchAlert.routes.js";
 const router = Router();
 router.use("/me/search-alerts", searchAlertRouter);
 router.patch("/me", authenticate, validate(updateMeSchema), asyncHandler(updateMe));
+router.get("/me/publisher-profile", authenticate, authorizeRoles("publisher"), asyncHandler(getMyPublisherProfile));
+router.patch("/me/publisher-profile", authenticate, authorizeRoles("publisher"), validate(updateMyPublisherProfileSchema), asyncHandler(updateMyPublisherProfile));
 router.get(
   "/me/consultations",
   authenticate,

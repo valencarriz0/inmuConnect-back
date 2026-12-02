@@ -64,11 +64,28 @@ Devuelve el estado del servicio y una marca de tiempo. No consulta la base en ca
 
 Las rutas se registran en `src/routes/index.js`. Los módulos agrupan validación, controlador y servicio. Los modelos Sequelize usan el schema `inmobiliaria` y no se ejecuta `sequelize.sync()`.
 
+### Gestión administrativa de usuarios
+
+Las rutas bajo `/api/admin/users` requieren el rol `admin`.
+
+| Método y ruta | Uso |
+| --- | --- |
+| `GET /api/admin/users` | Lista todos los roles. Admite `q`, `role`, `status`, `sort`, `page`, `limit`, `registeredFrom` y `registeredTo`. Las fechas usan `AAAA-MM-DD` y se incluyen ambos días en horario de Buenos Aires. |
+| `GET /api/admin/users/:id` | Devuelve los datos de la cuenta y, para publicadores, el perfil fiscal, las publicaciones activas y pausadas y sus métricas acumuladas. |
+| `GET /api/admin/users/:id/history` | Devuelve las acciones con fecha y administrador responsable. Admite `page` y `limit`. |
+| `PATCH /api/admin/users/:id/disable` y `PATCH /api/admin/users/:id/reactivate` | Cambian el estado de cuentas interesadas y publicadoras. |
+| `POST /api/admin/users/:id/password-reset` | Envía un enlace al correo registrado de una cuenta activa. |
+| `POST /api/admin/users/:id/correction-requests` | Recibe `fields` y `reason` y guarda la notificación para el titular. Los campos posibles son `name`, `email`, `phone`, `taxId` y `agencyName`, según el tipo de cuenta. |
+
+El titular cambia el correo con `POST /api/auth/change-email` y confirma el nuevo mediante el enlace recibido. Los publicadores consultan y actualizan sus datos fiscales en `GET /api/users/me/publisher-profile` y `PATCH /api/users/me/publisher-profile`.
+
 ## Base de datos
 
 La documentación y los scripts están en [database/](database/README.md). El archivo `database/inmobiliaria.sql` es el script original de creación y se conserva como referencia histórica. Los archivos `01` a `04` documentan y reconstruyen una base vacía; `05` y `06` son cambios históricos ya incorporados en la captura actual, por lo que no deben ejecutarse de nuevo sobre ella.
 
 El script `07_georef_localidades.sql` amplía el catálogo con provincias y localidades oficiales de Argentina. Revisalo antes de ejecutarlo en Supabase.
+
+Aplicá [la migración de gestión de usuarios](database/10_admin_user_management.sql) antes de desplegar el backend que incorpora estas rutas y el cambio de correo.
 
 ## Pruebas
 

@@ -10,6 +10,8 @@ import AuthToken from "../src/models/AuthToken.js";
 import sequelize from "../src/config/database.js";
 import * as authService from "../src/modules/auth/auth.service.js";
 import { hashPassword } from "../src/utils/password.js";
+import { mailer } from "../src/integrations/mail/mailer.js";
+import { Op } from "sequelize";
 
 const id = "c54acdd0-348d-4f26-86d9-0e8da651c7b2";
 
@@ -48,6 +50,39 @@ test("verify-email devuelve sólo el mensaje final y marca usuario y token", asy
   assert.deepEqual(result, { message: "Correo verificado correctamente. Ya podés iniciar sesión." });
   assert.ok(user.emailVerifiedAt instanceof Date);
   assert.ok(authToken.usedAt instanceof Date);
+});
+
+test("el cambio de correo aplica sólo el destino confirmado e invalida la sesión anterior", async (t) => {
+  const password = "current-password";
+  const user = {
+    id, email: "old@example.com", accountStatus: "active", authVersion: 0, passwordHash: await hashPassword(password),
+    update: async (changes) => Object.assign(user, changes),
+  };
+  const transaction = { LOCK: { UPDATE: "UPDATE" } };
+  const oldSession = signAccessToken(user);
+  let issued;
+  t.mock.method(sequelize, "transaction", async (callback) => callback(transaction));
+  t.mock.method(User, "unscoped", () => ({ findByPk: async () => user }));
+  t.mock.method(User, "findByPk", async () => user);
+  t.mock.method(User, "findOne", async () => null);
+  const invalidate = t.mock.method(AuthToken, "update", async () => [0]);
+  t.mock.method(AuthToken, "create", async (data) => { issued = { ...data }; });
+  t.mock.method(AuthToken, "unscoped", () => ({ findOne: async ({ where }) => where.tokenHash === issued.tokenHash ? issued : null }));
+  const deliver = t.mock.method(mailer, "sendEmailChangeConfirmation", async () => undefined);
+
+  await authService.requestEmailChange(user, { email: " NEW@EXAMPLE.COM ", currentPassword: password });
+  const { to, token } = deliver.mock.calls[0].arguments[0];
+  assert.equal(to, "new@example.com");
+  assert.equal(issued.pendingEmail, to);
+  assert.equal(issued.purpose, "email_change");
+  assert.equal(user.email, "old@example.com");
+  assert.equal((await authService.verifyEmail({ token })).emailChanged, true);
+  assert.equal(user.email, to);
+  assert.equal(user.authVersion, 1);
+  const { where } = invalidate.mock.calls.at(-1).arguments[1];
+  assert.ok(where.purpose[Op.in].includes("password_reset"));
+  const req = { get: () => `Bearer ${oldSession}` };
+  await authenticate(req, {}, (error) => assert.equal(error.statusCode, 401));
 });
 
 test("change-password incrementa authVersion e invalida el JWT sin devolver sesión nueva", async (t) => {

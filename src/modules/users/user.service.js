@@ -1,5 +1,7 @@
-import { col, fn, where, UniqueConstraintError } from "sequelize";
+import { col, fn, Op, where, UniqueConstraintError } from "sequelize";
 import User from "../../models/User.js";
+import PublisherProfile from "../../models/PublisherProfile.js";
+import PublisherApplication from "../../models/PublisherApplication.js";
 import AppError from "../../errors/AppError.js";
 import { validateData } from "../../middlewares/validate.js";
 import { normalizeEmail } from "../../utils/email.js";
@@ -11,7 +13,7 @@ export function emailCondition(email) {
   return where(fn("lower", col("email")), normalizeEmail(email));
 }
 
-function isDuplicateEmail(error) {
+export function isDuplicateEmail(error) {
   if (!(error instanceof UniqueConstraintError)) return false;
   const constraint = error.original?.constraint ?? error.parent?.constraint;
   if (constraint) return constraint === "users_email_unique";
@@ -53,4 +55,37 @@ export async function updateMe(user, data) {
   }
   await user.update(input, { fields: Object.keys(input) });
   return serializeUser(user);
+}
+
+function serializePublisherProfile({ publisherType, taxId, agencyName }) {
+  return { publisherType, taxId, agencyName: agencyName ?? null };
+}
+
+async function requirePublisherProfile(userId) {
+  const profile = await PublisherProfile.findByPk(userId);
+  if (!profile) throw new AppError(404, "Perfil de publicador no encontrado.");
+  return profile;
+}
+
+export async function getMyPublisherProfile(userId) {
+  return serializePublisherProfile(await requirePublisherProfile(userId));
+}
+
+export async function updateMyPublisherProfile(userId, changes) {
+  const profile = await requirePublisherProfile(userId);
+  if (changes.agencyName !== undefined && profile.publisherType !== "agency") {
+    throw new AppError(400, "La razón social corresponde a cuentas de inmobiliaria.");
+  }
+  if (changes.taxId && changes.taxId !== profile.taxId && await PublisherApplication.findOne({
+    attributes: ["id"],
+    where: { taxId: changes.taxId, userId: { [Op.ne]: userId }, status: { [Op.in]: ["pending", "approved"] } },
+  })) throw new AppError(409, "El CUIT/CUIL ya está asociado a una solicitud activa.");
+
+  try {
+    await profile.update(changes, { fields: Object.keys(changes) });
+  } catch (error) {
+    if (error instanceof UniqueConstraintError) throw new AppError(409, "El CUIT/CUIL ya está registrado.");
+    throw error;
+  }
+  return serializePublisherProfile(profile);
 }

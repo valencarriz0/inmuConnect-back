@@ -28,7 +28,7 @@ export const publicApplicationSchema = registerSchema.append({
 });
 
 export const applicationQuerySchema = Joi.object({
-  status: Joi.string().valid("pending", "approved", "rejected").default("pending"),
+  status: Joi.string().valid("all", "pending", "approved", "rejected").default("pending"),
 }).unknown(false).required();
 
 export const applicationIdSchema = Joi.object({

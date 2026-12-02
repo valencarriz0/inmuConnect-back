@@ -131,7 +131,7 @@ export async function getMyLatestApplication(userId) {
 
 export async function listApplications(status) {
   const applications = await PublisherApplication.findAll({
-    where: { status },
+    where: status === "all" ? {} : { status },
     order: [["createdAt", "ASC"]],
     include: [{
       association: "applicant",

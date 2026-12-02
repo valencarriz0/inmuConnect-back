@@ -566,7 +566,7 @@ test("HTTP conecta registro público, solicitud autenticada y consulta me con lo
   assert.equal(notify.mock.callCount(), 2);
 });
 
-test("HTTP: interested y publisher no acceden a admin; admin lista pending por defecto y filtra", async (t) => {
+test("HTTP: solo admin puede listar solicitudes pendientes, de un estado específico o de todos los estados", async (t) => {
   const interested = buildUser();
   let current = interested;
   t.mock.method(User, "findByPk", async () => current);
@@ -584,9 +584,12 @@ test("HTTP: interested y publisher no acceden a admin; admin lista pending por d
     result = await http(baseUrl, "/api/admin/publisher-applications?status=rejected", { token });
     assert.equal(result.status, 200);
     assert.deepEqual(findAll.mock.calls[1].arguments[0].where, { status: "rejected" });
+    result = await http(baseUrl, "/api/admin/publisher-applications?status=all", { token });
+    assert.equal(result.status, 200);
+    assert.deepEqual(findAll.mock.calls[2].arguments[0].where, {});
     result = await http(baseUrl, "/api/admin/publisher-applications?status=invalid", { token });
     assert.equal(result.status, 400);
-    assert.equal(findAll.mock.callCount(), 2);
+    assert.equal(findAll.mock.callCount(), 3);
   });
 });
 

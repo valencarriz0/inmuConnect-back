@@ -45,3 +45,20 @@ export const adminUserCorrectionSchema = Joi.object({
   fields: Joi.array().items(Joi.string().valid(...Object.keys(correctionFieldLabels))).min(1).unique().required(),
   reason: Joi.string().trim().min(1).max(1000).required(),
 }).required();
+
+export const publisherRevocationReasonLabels = {
+  inappropriate_information_or_conduct: "Información y/o conductas inapropiadas",
+  granted_by_error: "Permisos de publicación otorgados por error",
+  other: "Otro motivo",
+};
+
+const revocationText = Joi.string().trim().max(1000).empty("");
+export const adminPublisherRevocationSchema = Joi.object({
+  reason: Joi.string().valid(...Object.keys(publisherRevocationReasonLabels)).required(),
+  otherReason: Joi.when("reason", {
+    is: "other",
+    then: revocationText.required(),
+    otherwise: Joi.forbidden(),
+  }),
+  observations: revocationText,
+}).required();

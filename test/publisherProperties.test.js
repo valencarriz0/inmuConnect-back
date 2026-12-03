@@ -147,7 +147,8 @@ function validatedCreate(overrides = {}) {
 }
 
 function managedTransaction(t) {
-  const transaction = { LOCK: { UPDATE: "UPDATE" } };
+  const transaction = { LOCK: { UPDATE: "UPDATE", SHARE: "SHARE" } };
+  t.mock.method(User, "findByPk", async () => ({ id: publisherId, role: "publisher", accountStatus: "active" }));
   const state = { commits: 0, rollbacks: 0 };
   t.mock.method(sequelize, "transaction", async (callback) => {
     try {

@@ -7,8 +7,9 @@ import serializeUser from "../../serializers/userSerializer.js";
 import { getReportingDateBounds } from "../../utils/reportingPeriod.js";
 import { sendPasswordResetForAccount } from "../auth/auth.service.js";
 import { getPublisherMetrics } from "../metrics/publisherMetric.service.js";
+import { removePublisherPermission } from "../publishers/publisherPermission.service.js";
 import { containsSearchText, normalizeSearchColumn } from "./adminSearch.js";
-import { correctionFieldLabels } from "./adminUser.validation.js";
+import { correctionFieldLabels, publisherRevocationReasonLabels } from "./adminUser.validation.js";
 
 const attributes = [
   "id", "firstName", "lastName", "email", "phone", "role", "accountStatus", "emailVerifiedAt", "createdAt", "updatedAt",
@@ -144,5 +145,14 @@ export async function requestAdminUserCorrection(id, adminId, { fields, reason }
       title: "Solicitud de corrección de datos",
       message: `Datos para revisar: ${labels}.\n\n${reason}`,
     }, { transaction });
+  });
+}
+
+export function revokeAdminUserPublishing(id, adminId, details) {
+  return removePublisherPermission(id, {
+    changedBy: adminId,
+    reason: details.otherReason ?? publisherRevocationReasonLabels[details.reason],
+    recordAdminAction: (transaction) =>
+      AdminUserAction.create({ userId: id, adminId, action: "publishing_revoked", details }, { transaction }),
   });
 }

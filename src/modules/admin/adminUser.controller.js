@@ -29,3 +29,7 @@ export async function requestCorrection(req, res) {
   await service.requestAdminUserCorrection(req.params.id, req.user.id, req.body);
   res.status(201).json({ message: "Solicitud de corrección enviada." });
 }
+
+export async function revokePublisher(req, res) {
+  res.status(200).json(await service.revokeAdminUserPublishing(req.params.id, req.user.id, req.body));
+}

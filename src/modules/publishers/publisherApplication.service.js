@@ -53,7 +53,7 @@ async function ensureNoActiveApplication(userId, taxId, transaction) {
     transaction,
   });
   if (byTaxId) throw new AppError(409, "El CUIT/CUIL ya está asociado a una solicitud activa.");
-  if (await PublisherProfile.findOne({ attributes: ["userId"], where: { taxId }, transaction })) {
+  if (await PublisherProfile.findOne({ attributes: ["userId"], where: { taxId, userId: { [Op.ne]: userId } }, transaction })) {
     throw new AppError(409, "El CUIT/CUIL ya está registrado.");
   }
 }
@@ -183,12 +183,17 @@ export async function approveApplication(id, adminId) {
       fields: ["phone", "role"],
     });
     try {
-      await PublisherProfile.create({
-        userId: applicant.id,
+      const profileData = {
         publisherType: application.publisherType,
         taxId: application.taxId,
         agencyName: application.agencyName ?? null,
-      }, { transaction });
+      };
+      const existingProfile = await PublisherProfile.findByPk(applicant.id, { transaction });
+      if (existingProfile) {
+        await existingProfile.update(profileData, { transaction, fields: Object.keys(profileData) });
+      } else {
+        await PublisherProfile.create({ userId: applicant.id, ...profileData }, { transaction });
+      }
     } catch (error) {
       mapApplicationConflict(error);
     }

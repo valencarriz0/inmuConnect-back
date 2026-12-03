@@ -11,6 +11,7 @@ import {
   PropertyService,
   PublisherProfile,
   Service,
+  User,
 } from "../../models/index.js";
 import {
   serializePropertyHistory,
@@ -219,6 +220,35 @@ async function recordHistory(propertyId, changedBy, action, previousData, newDat
   }, { transaction });
 }
 
+async function requireActivePublisher(publisherId, transaction) {
+  const publisher = await User.findByPk(publisherId, {
+    attributes: ["id", "role", "accountStatus"],
+    transaction,
+    lock: transaction.LOCK.SHARE,
+  });
+  if (publisher?.role !== "publisher" || publisher.accountStatus !== "active") {
+    throw new AppError(403, "La cuenta no tiene permisos de publicación activos.");
+  }
+}
+
+export async function pauseActivePublisherProperties(publisherId, changedBy, transaction) {
+  const [count, properties] = await Property.update({ publicationStatus: "paused" }, {
+    where: { publisherId, publicationStatus: "active" },
+    returning: ["id"],
+    transaction,
+  });
+  if (count > 0) {
+    await PropertyChangeHistory.bulkCreate(properties.map(({ id }) => ({
+      propertyId: id,
+      changedBy,
+      action: "paused",
+      previousData: { publicationStatus: "active" },
+      newData: { publicationStatus: "paused" },
+    })), { transaction });
+  }
+  return count;
+}
+
 export async function listPublisherProperties(publisherId, status = "all") {
   const publicationStatus = status === "all" ? { [Op.in]: ["active", "paused"] } : status;
   const properties = await Property.findAll({
@@ -243,6 +273,7 @@ export async function getPublisherProperty(id, publisherId) {
 export async function createPublisherProperty(publisherId, data) {
   assertOwnedPropertyImageUrls(data.images, publisherId);
   const created = await sequelize.transaction(async (transaction) => {
+    await requireActivePublisher(publisherId, transaction);
     const profile = await PublisherProfile.findByPk(publisherId, { transaction });
     if (!profile) throw new AppError(409, "La cuenta no tiene un perfil de publicador habilitado.");
 
@@ -368,6 +399,7 @@ export async function updatePublisherProperty(id, publisherId, data, {
 
 async function changeStatus(id, publisherId, targetStatus, action, changedBy) {
   return sequelize.transaction(async (transaction) => {
+    if (targetStatus === "active") await requireActivePublisher(publisherId, transaction);
     const property = await findOwnBase(id, publisherId, transaction);
     if (property.publicationStatus === "deleted") {
       throw new AppError(409, "La propiedad eliminada no puede cambiar de estado.");

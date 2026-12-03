@@ -42,7 +42,7 @@ const PublisherApplication = sequelize.define(
       field: "status",
       allowNull: false,
       defaultValue: "pending",
-      validate: { isIn: [["pending", "approved", "rejected"]] },
+      validate: { isIn: [["pending", "approved", "rejected", "revoked"]] },
     },
     reviewedAt: {
       type: DataTypes.DATE,

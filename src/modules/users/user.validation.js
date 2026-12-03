@@ -38,6 +38,8 @@ export const updateMyPublisherProfileSchema = Joi.object({
   agencyName: Joi.string().trim().min(1),
 }).min(1).required();
 
+export const publisherResignationSchema = Joi.object({}).unknown(false);
+
 export const propertyViewHistoryQuerySchema = Joi.object({
   page: Joi.number().integer().min(1).default(1),
   limit: Joi.number().integer().min(1).max(50).default(12),

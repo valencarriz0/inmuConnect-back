@@ -26,6 +26,7 @@ const password = "test-password";
 mock.method(AuthToken, "update", async () => [0]);
 mock.method(AuthToken, "create", async (data) => AuthToken.build(data));
 mock.method(PublisherProfile, "findOne", async () => null);
+mock.method(PublisherProfile, "findByPk", async () => null);
 mock.method(mailer, "sendVerificationEmail", async () => {});
 const publicBody = {
   firstName: "  María  ", lastName: "  Pérez  ", email: "  MARIA@EXAMPLE.COM ",

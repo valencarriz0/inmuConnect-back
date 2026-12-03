@@ -27,6 +27,7 @@ inicial, incluidos los datos de seguridad y la asociación de vistas con usuario
 | `08_land_rooms.sql` | Permite registrar terrenos con cero ambientes, manteniendo el mínimo de un ambiente para los demás tipos. |
 | `09_admin_publisher_application_notifications.sql` | Habilita el tipo `new_publisher_application` y evita avisos duplicados por administrador y solicitud. Aplicar antes de desplegar el backend que lo genera. |
 | `10_admin_user_management.sql` | Crea el historial administrativo, habilita avisos de corrección y guarda el correo pendiente hasta su confirmación. Aplicar antes de desplegar el backend de gestión de usuarios. |
+| `11_publisher_permission_revocations.sql` | Habilita el historial y las notificaciones de retiro de permisos. Conserva la revisión original de las solicitudes y permite volver a solicitar la habilitación. Aplicar después de `10` y antes de desplegar el backend que retira permisos. |
 
 Para una base vacía, `01` a `04` se ejecutan en ese orden después de revisar que se
 disponga de `gen_random_uuid()` y permisos para crear el schema. `05` y `06` se usaron

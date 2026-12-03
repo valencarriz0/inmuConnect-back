@@ -21,6 +21,7 @@ import {
   PropertyImage,
   PropertyService,
   PropertyView,
+  PublisherApplication,
   Service,
   User,
 } from "../src/models/index.js";
@@ -42,8 +43,9 @@ import {
   disableAdminUser,
   listAdminUsers,
   reactivateAdminUser,
+  revokeAdminUserPublishing,
 } from "../src/modules/admin/adminUser.service.js";
-import { adminUserListSchema } from "../src/modules/admin/adminUser.validation.js";
+import { adminPublisherRevocationSchema, adminUserListSchema } from "../src/modules/admin/adminUser.validation.js";
 import { signAccessToken } from "../src/utils/jwt.js";
 
 const adminId = "97b55e08-ac69-48de-b8f4-032fc8695c33";
@@ -119,7 +121,7 @@ function city() {
 }
 
 function managedTransaction(t) {
-  const transaction = { LOCK: { UPDATE: "UPDATE" } };
+  const transaction = { LOCK: { UPDATE: "UPDATE", SHARE: "SHARE" } };
   t.mock.method(sequelize, "transaction", async (callback) => callback(transaction));
   return transaction;
 }
@@ -127,6 +129,7 @@ function managedTransaction(t) {
 function mockPropertyOperation(t, status = "active") {
   const transaction = managedTransaction(t);
   const record = property({ publicationStatus: status });
+  t.mock.method(User, "findByPk", async () => user({ id: publisherId, role: "publisher" }));
   t.mock.method(Property, "findByPk", async () => ({ id: propertyId, publisherId }));
   t.mock.method(Property, "findOne", async () => record);
   t.mock.method(City, "findByPk", async () => city());
@@ -138,6 +141,126 @@ function mockPropertyOperation(t, status = "active") {
   const history = t.mock.method(PropertyChangeHistory, "create", async () => ({}));
   return { transaction, record, history };
 }
+
+test("el retiro exige un motivo y un detalle cuando se selecciona otro motivo", () => {
+  for (const body of [{}, { reason: "no_valido" }, { reason: "other" }, { reason: "other", otherReason: "   " },
+    { reason: "user_request" }, { reason: "granted_by_error", otherReason: "No corresponde" }]) {
+    assert.throws(() => validateData(adminPublisherRevocationSchema, body), { statusCode: 400 });
+  }
+  assert.deepEqual(validateData(adminPublisherRevocationSchema, { reason: "granted_by_error", observations: " " }), { reason: "granted_by_error" });
+  assert.deepEqual(validateData(adminPublisherRevocationSchema, { reason: "other", otherReason: " Motivo ", observations: " Nota " }),
+    { reason: "other", otherReason: "Motivo", observations: "Nota" });
+});
+
+test("sólo un administrador retira el permiso, deja historial y avisa por ambos canales", async (t) => {
+  const account = user({ id: publisherId, role: "publisher" });
+  const admin = user({ id: adminId, role: "admin" });
+  const details = { reason: "other", otherReason: "Motivo informado a la persona", observations: "Nota interna" };
+  t.mock.method(User, "findByPk", async (id) => id === adminId ? admin : account);
+  let committed = false;
+  const transaction = { LOCK: { UPDATE: "UPDATE" } };
+  t.mock.method(sequelize, "transaction", async (callback) => {
+    const response = await callback(transaction);
+    committed = true;
+    return response;
+  });
+  const find = t.mock.method(User, "findOne", async () => account);
+  const application = t.mock.method(PublisherApplication, "update", async () => [1]);
+  const pause = t.mock.method(Property, "update", async () => [1, [{ id: propertyId }]]);
+  const propertyHistory = t.mock.method(PropertyChangeHistory, "bulkCreate", async () => []);
+  const history = t.mock.method(AdminUserAction, "create", async () => ({}));
+  const notify = t.mock.method(Notification, "create", async () => ({}));
+  const send = t.mock.method(mailer, "sendPublisherRevocationEmail", async () => { assert.equal(committed, true); });
+
+  await withServer(async (baseUrl) => {
+    const request = (actor, body = details) => fetch(`${baseUrl}/api/admin/users/${publisherId}/publisher-revocations`, {
+      method: "POST", headers: { Authorization: `Bearer ${signAccessToken(actor)}`, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    assert.equal((await request(account)).status, 403);
+    assert.equal((await request(admin, { reason: "other" })).status, 400);
+    const response = await request(admin);
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).user.role, "interested");
+    assert.equal((await request(admin)).status, 409);
+  });
+
+  assert.equal(account.accountStatus, "active");
+  assert.equal(find.mock.calls[0].arguments[0].lock, "UPDATE");
+  assert.deepEqual(application.mock.calls[0].arguments, [
+    { status: "revoked" }, { where: { userId: publisherId, status: "approved" }, transaction },
+  ]);
+  assert.deepEqual(pause.mock.calls[0].arguments[1].where, { publisherId, publicationStatus: "active" });
+  assert.equal(propertyHistory.mock.calls[0].arguments[0][0].changedBy, adminId);
+  assert.deepEqual(history.mock.calls[0].arguments, [{ userId: publisherId, adminId, action: "publishing_revoked", details }, { transaction }]);
+  assert.equal(notify.mock.callCount(), 1);
+  assert.deepEqual(notify.mock.calls[0].arguments, [{
+    userId: publisherId, type: "publishing_revoked", title: "Permisos de publicación retirados",
+    message: "Tu cuenta ahora es de interesado. Tus publicaciones activas quedaron pausadas.",
+  }, { transaction }]);
+  assert.equal(send.mock.callCount(), 1);
+  assert.deepEqual(send.mock.calls[0].arguments[0], {
+    to: account.email, name: "Ana Pérez", reason: details.otherReason, pausedCount: 1,
+  });
+});
+
+test("un fallo de correo informa al administrador y conserva la notificación ya guardada", async (t) => {
+  managedTransaction(t);
+  t.mock.method(User, "findOne", async () => user({ id: publisherId, role: "publisher" }));
+  t.mock.method(PublisherApplication, "update", async () => [1]);
+  t.mock.method(Property, "update", async () => [0, []]);
+  t.mock.method(AdminUserAction, "create", async () => ({}));
+  const notify = t.mock.method(Notification, "create", async () => ({}));
+  t.mock.method(mailer, "sendPublisherRevocationEmail", async () => { throw new Error("SMTP"); });
+  t.mock.method(console, "error", () => {});
+  const response = await revokeAdminUserPublishing(publisherId, adminId, { reason: "granted_by_error" });
+  assert.equal(response.user.role, "interested");
+  assert.match(response.emailWarning, /No se pudo enviar el correo/);
+  assert.equal(notify.mock.callCount(), 1);
+});
+
+test("el publicador sólo puede dar de baja su propio permiso y conserva su cuenta y sesión", async (t) => {
+  const account = user({ id: publisherId, role: "publisher" });
+  const admin = user({ id: adminId, role: "admin" });
+  const transaction = managedTransaction(t);
+  t.mock.method(User, "findByPk", async (id) => id === adminId ? admin : account);
+  const find = t.mock.method(User, "findOne", async ({ where }) => where.id === account.id ? account : null);
+  const application = t.mock.method(PublisherApplication, "update", async () => [1]);
+  t.mock.method(Property, "update", async () => [1, [{ id: propertyId }]]);
+  const propertyHistory = t.mock.method(PropertyChangeHistory, "bulkCreate", async () => []);
+  const adminHistory = t.mock.method(AdminUserAction, "create", async () => assert.fail("La baja propia no es una acción administrativa"));
+  const notify = t.mock.method(Notification, "create", async () => ({}));
+  const send = t.mock.method(mailer, "sendPublisherRevocationEmail", async () => {});
+
+  await withServer(async (baseUrl) => {
+    const url = `${baseUrl}/api/users/me/publisher-resignation`;
+    const token = signAccessToken(account);
+    const headers = { Authorization: `Bearer ${token}` };
+    assert.equal((await fetch(url, { method: "POST" })).status, 401);
+    assert.equal((await fetch(url, { method: "POST", headers: { Authorization: `Bearer ${signAccessToken(admin)}` } })).status, 403);
+    assert.equal((await fetch(url, { method: "POST", headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({ userId: interestedId }) })).status, 400);
+    assert.equal(find.mock.callCount(), 0);
+
+    const response = await fetch(url, { method: "POST", headers });
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).user.role, "interested");
+    assert.equal((await fetch(url, { method: "POST", headers })).status, 403);
+    const currentSession = await fetch(`${baseUrl}/api/auth/me`, { headers });
+    assert.equal(currentSession.status, 200);
+    assert.equal((await currentSession.json()).user.role, "interested");
+  });
+
+  assert.equal(account.accountStatus, "active");
+  assert.deepEqual(application.mock.calls[0].arguments[1].where, { userId: publisherId, status: "approved" });
+  assert.equal(propertyHistory.mock.calls[0].arguments[0][0].changedBy, publisherId);
+  assert.equal(adminHistory.mock.callCount(), 0);
+  assert.equal(notify.mock.callCount(), 1);
+  assert.equal(notify.mock.calls[0].arguments[0].title, "Baja como publicador confirmada");
+  assert.equal(notify.mock.calls[0].arguments[1].transaction, transaction);
+  assert.equal(send.mock.callCount(), 1);
+  assert.equal(send.mock.calls[0].arguments[0].voluntary, true);
+});
 
 async function withServer(callback) {
   const server = createServer(app);

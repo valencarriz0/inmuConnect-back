@@ -10,6 +10,7 @@ import {
   adminUserParamsSchema,
   adminUserHistorySchema,
   adminUserCorrectionSchema,
+  adminPublisherRevocationSchema,
 } from "./adminUser.validation.js";
 
 const router = Router();
@@ -21,5 +22,6 @@ router.patch("/:id/disable", validate(adminUserParamsSchema, "params"), asyncHan
 router.patch("/:id/reactivate", validate(adminUserParamsSchema, "params"), asyncHandler(controller.reactivate));
 router.post("/:id/password-reset", authLimiter, validate(adminUserParamsSchema, "params"), asyncHandler(controller.sendPasswordReset));
 router.post("/:id/correction-requests", validate(adminUserParamsSchema, "params"), validate(adminUserCorrectionSchema), asyncHandler(controller.requestCorrection));
+router.post("/:id/publisher-revocations", validate(adminUserParamsSchema, "params"), validate(adminPublisherRevocationSchema), asyncHandler(controller.revokePublisher));
 
 export default router;

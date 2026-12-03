@@ -71,7 +71,7 @@ function positiveMinutes(name, fallback) {
 }
 
 const emailVerificationTtlMinutes = positiveMinutes("EMAIL_VERIFICATION_TTL_MINUTES", 1440);
-const passwordResetTtlMinutes = positiveMinutes("PASSWORD_RESET_TTL_MINUTES", 30);
+const passwordResetTtlMinutes = positiveMinutes("PASSWORD_RESET_TTL_MINUTES", 15);
 
 const nominatimBaseUrl = process.env.NOMINATIM_BASE_URL?.trim();
 try {

@@ -298,13 +298,18 @@ test("forgot-password crea un token y envía el enlace sólo a una cuenta activa
   const tokenCount = AuthToken.create.mock.callCount();
 
   const body = { email: "  TEST@EXAMPLE.COM  " };
+  const requestedAt = Date.now();
   const result = await request("/api/auth/forgot-password", { method: "POST", body });
   assert.equal(result.status, 200);
   assert.match(result.body.message, /Si existe una cuenta/);
   assert.equal(find.mock.callCount(), 1);
   assert.equal(send.mock.callCount(), 1);
   assert.equal(AuthToken.create.mock.callCount(), tokenCount + 1);
-  assert.equal(AuthToken.create.mock.calls.at(-1).arguments[0].purpose, "password_reset");
+  const { purpose, expiresAt } = AuthToken.create.mock.calls.at(-1).arguments[0];
+  const resetLifetime = 15 * 60 * 1000;
+  assert.equal(purpose, "password_reset");
+  assert.ok(expiresAt.getTime() >= requestedAt + resetLifetime);
+  assert.ok(expiresAt.getTime() <= Date.now() + resetLifetime);
 
   account = null;
   assert.equal((await request("/api/auth/forgot-password", { method: "POST", body })).status, 200);

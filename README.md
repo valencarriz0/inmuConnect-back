@@ -27,6 +27,8 @@ Completá `.env` con los datos de tu entorno. No subas ese archivo ni credencial
 | Geocodificación | `NOMINATIM_BASE_URL`, `NOMINATIM_USER_AGENT`, `NOMINATIM_TIMEOUT_MS` |
 | Storage | `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `SUPABASE_STORAGE_BUCKET` |
 
+Los enlaces de recuperación de contraseña vencen a los 15 minutos por defecto (`PASSWORD_RESET_TTL_MINUTES`).
+
 `SUPABASE_SERVICE_ROLE_KEY` puede usarse como alternativa para la clave de Storage. Es una credencial exclusiva del backend y nunca debe llegar al frontend.
 
 La validación de las variables se encuentra en `src/config/env.js`.

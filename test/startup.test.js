@@ -28,7 +28,7 @@ function run(script, overrides = {}) {
       SMTP_PASSWORD: "test-password",
       MAIL_FROM: "InmuConnect <no-reply@test.local>",
       EMAIL_VERIFICATION_TTL_MINUTES: "1440",
-      PASSWORD_RESET_TTL_MINUTES: "30",
+      PASSWORD_RESET_TTL_MINUTES: undefined,
       NOMINATIM_BASE_URL: "https://nominatim.test",
       NOMINATIM_USER_AGENT: "InmuConnect-tests/1.0",
       NOMINATIM_TIMEOUT_MS: "5000",
@@ -80,6 +80,7 @@ test("SSL interpreta true/false y Sequelize se configura sin conectar ni registr
       assert.ok(Object.isFrozen(env));
       assert.equal(env.DB_SSL, ${enabled});
       assert.equal(env.PORT, 3000);
+      assert.equal(env.PASSWORD_RESET_TTL_MINUTES, 15);
       assert.equal(env.NOMINATIM_BASE_URL, "https://nominatim.test");
       assert.equal(env.NOMINATIM_USER_AGENT, "InmuConnect-tests/1.0");
       assert.equal(env.NOMINATIM_TIMEOUT_MS, 5000);

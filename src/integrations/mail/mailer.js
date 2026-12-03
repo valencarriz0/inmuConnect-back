@@ -1,5 +1,6 @@
 import nodemailer from "nodemailer";
 import env from "../../config/env.js";
+import { buildBrandedEmail } from "./emailTemplate.js";
 
 const transporter = nodemailer.createTransport({
   host: env.SMTP_HOST,
@@ -12,33 +13,83 @@ function link(path, token) {
   return `${env.APP_URL}${path}?token=${encodeURIComponent(token)}`;
 }
 
+const operationLabels = { sale: "Venta", rent: "Alquiler", temporary_rent: "Alquiler temporario" };
+const propertyLabels = { house: "Casa", apartment: "Departamento", land: "Terreno", commercial: "Local Comercial" };
+const priceFormatter = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 2 });
+
+function expiration(minutes) {
+  return { heading: `Este enlace vence en ${minutes} ${minutes === 1 ? "minuto" : "minutos"}.` };
+}
+
+function sendBrandedEmail(to, message) {
+  return transporter.sendMail({ from: env.MAIL_FROM, to, ...buildBrandedEmail(message) });
+}
+
 export const mailer = {
   async sendVerificationEmail({ to, token }) {
-    const url = link("/verificar-correo", token);
-    await transporter.sendMail({
-      from: env.MAIL_FROM, to, subject: "Verificá tu correo en InmuConnect",
-      text: `Verificá tu correo para activar tu cuenta: ${url}\n\nEste enlace vence en ${env.EMAIL_VERIFICATION_TTL_MINUTES} minutos.`,
+    await sendBrandedEmail(to, {
+      subject: "Verificá tu correo en InmuConnect",
+      title: "Verificá tu correo",
+      description: "Confirmá tu dirección de correo para activar tu cuenta en InmuConnect.",
+      action: { label: "Verificar correo", url: link("/verificar-correo", token) },
+      details: expiration(env.EMAIL_VERIFICATION_TTL_MINUTES),
     });
   },
   async sendPasswordResetEmail({ to, token }) {
-    const url = link("/restablecer-contrasena", token);
-    await transporter.sendMail({
-      from: env.MAIL_FROM, to, subject: "Restablecé tu contraseña de InmuConnect",
-      text: `Usá este enlace para restablecer tu contraseña: ${url}\n\nEste enlace vence en ${env.PASSWORD_RESET_TTL_MINUTES} minutos. Si no esperabas este correo, podés ignorarlo.`,
+    await sendBrandedEmail(to, {
+      subject: "Restablecé tu contraseña de InmuConnect",
+      title: "Restablecé tu contraseña",
+      description: "Usá el botón para elegir una nueva contraseña para tu cuenta de InmuConnect.",
+      action: { label: "Restablecer contraseña", url: link("/restablecer-contrasena", token) },
+      details: expiration(env.PASSWORD_RESET_TTL_MINUTES),
+      note: "Si no esperabas este correo, podés ignorarlo.",
     });
   },
   async sendEmailChangeConfirmation({ to, token }) {
-    const url = `${link("/verificar-correo", token)}&cambio=correo`;
-    await transporter.sendMail({
-      from: env.MAIL_FROM, to, subject: "Confirmá el cambio de correo en InmuConnect",
-      text: `Confirmá tu nuevo correo: ${url}\n\nEste enlace vence en ${env.EMAIL_VERIFICATION_TTL_MINUTES} minutos.`,
+    await sendBrandedEmail(to, {
+      subject: "Confirmá el cambio de correo en InmuConnect",
+      title: "Confirmá tu nuevo correo",
+      description: "Confirmá esta dirección para usarla en tu cuenta de InmuConnect.",
+      action: { label: "Confirmar nuevo correo", url: `${link("/verificar-correo", token)}&cambio=correo` },
+      details: expiration(env.EMAIL_VERIFICATION_TTL_MINUTES),
+    });
+  },
+  async sendPublisherRevocationEmail({ to, name, reason, pausedCount, voluntary = false }) {
+    const title = voluntary ? "Confirmación de su baja como publicador" : "Actualización de sus permisos de publicación";
+    await sendBrandedEmail(to, {
+      subject: `${title} en InmuConnect`,
+      title,
+      description: [
+        `Estimado/a ${name},`,
+        voluntary
+          ? "Le confirmamos que se ha completado la baja como publicador que solicitó en InmuConnect."
+          : "Le comunicamos que el equipo de administración de InmuConnect ha retirado los permisos de publicación asociados a su cuenta.",
+        "A partir de este cambio, su cuenta tiene el perfil de interesado y usted puede seguir buscando y consultando propiedades en la plataforma.",
+        ...(pausedCount > 0 ? ["Las publicaciones que se encontraban activas quedaron pausadas y ya no aparecen en el catálogo."] : []),
+      ],
+      details: voluntary ? undefined : { heading: "Motivo de la decisión", lines: [reason] },
+      action: { label: "Ver mi cuenta", url: `${env.APP_URL}/profile` },
+      note: "Atentamente,\nEquipo de InmuConnect",
     });
   },
   async sendSearchAlertEmail({ to, alertName, property }) {
-    const url = `${env.APP_URL}/detail/${property.id}`;
-    await transporter.sendMail({
-      from: env.MAIL_FROM, to, subject: "Nueva propiedad que coincide con tu alerta",
-      text: `${alertName ? `Tu alerta "${alertName}"` : "Una de tus alertas"} coincide con ${property.title}.\n${property.operationType} · ${property.propertyType}\n${property.city?.name ?? ""}\n${property.currency} ${property.price}\n\nVer propiedad: ${url}`,
+    const operationType = operationLabels[property.operationType] ?? property.operationType;
+    const propertyType = propertyLabels[property.propertyType] ?? property.propertyType;
+    await sendBrandedEmail(to, {
+      subject: "Nueva propiedad que coincide con tu alerta",
+      title: "Nueva propiedad para tu búsqueda",
+      description: alertName
+        ? `Encontramos una propiedad que coincide con tu alerta «${alertName}».`
+        : "Encontramos una propiedad que coincide con una de tus alertas.",
+      action: { label: "Ver propiedad", url: `${env.APP_URL}/detail/${encodeURIComponent(property.id)}` },
+      details: {
+        heading: property.title,
+        lines: [
+          `${operationType} · ${propertyType}`,
+          property.city?.name,
+          `${property.currency} ${priceFormatter.format(property.price)}`,
+        ].filter(Boolean),
+      },
     });
   },
 };
